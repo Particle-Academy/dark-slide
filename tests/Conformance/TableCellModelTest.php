@@ -107,5 +107,5 @@ it('runs the fixture version this engine pins', function () {
     // The pin moves deliberately, with the suites re-run. A floating fixture set
     // turns a red here into "someone else changed something", which is the
     // reading that gets a failure ignored.
-    expect(Conformance::version())->toBe('0.62.0');
+    expect(Conformance::version())->toBe('0.64.0');
 });

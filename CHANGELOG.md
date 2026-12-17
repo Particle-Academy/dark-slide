@@ -4,6 +4,7 @@
 
 ### Changed
 
+- fancy-conformance range moved to ^0.64.0 (dev-only; was 0.62). Test-only; no runtime change, nothing to do.
 - Conformance fixtures 0.62.0: the `dark-slide/table-cell-model` rows are now pinned at fancy-conformance 0.62.0 (was 0.34). Test-only; no runtime change, nothing to do.
 
 ## [0.23.0] - 2026-11-19

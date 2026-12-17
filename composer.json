@@ -33,7 +33,7 @@
     },
     "require-dev": {
         "pestphp/pest": "^5.0",
-        "particle-academy/fancy-conformance": "0.62"
+        "particle-academy/fancy-conformance": "^0.64.0"
     },
     "suggest": {
         "illuminate/support": "Only needed when using the optional Laravel service provider, facade, or artisan command. Needs ^13.0 (Laravel 13+). The core DarkSlide\\Agent + writer require zero framework."
