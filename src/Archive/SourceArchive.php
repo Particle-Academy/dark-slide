@@ -99,7 +99,7 @@ final class SourceArchive
             $parts = [];
             foreach ($records as $i => $record) {
                 // The extra byte detects forged sizes without an unbounded native allocation.
-                $part = @$zip->getFromIndex($i, $record['size'] + 1);
+                $part = self::readEntry($zip, $i, $record['size'] + 1);
                 if (! is_string($part) || strlen($part) !== $record['size'] || crc32($part) !== $record['crc']) {
                     throw new ArchiveRefused('archive_corrupt');
                 }
@@ -112,6 +112,17 @@ final class SourceArchive
                 $zip->close();
             }
             unlink($path);
+        }
+    }
+
+    /** False for an unreadable entry. PHP's own CRC warning is dropped here: the caller refuses the archive. */
+    private static function readEntry(ZipArchive $zip, int $index, int $limit): string|false
+    {
+        set_error_handler(static fn (): bool => true);
+        try {
+            return $zip->getFromIndex($index, $limit);
+        } finally {
+            restore_error_handler();
         }
     }
 

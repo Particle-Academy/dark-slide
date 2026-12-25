@@ -87,6 +87,19 @@ it('checks CRC and declared size independently of a successful ZIP read', functi
     editing_archive_refused(fn () => SourceArchive::open(editing_source_zip([['name' => 'x.xml', 'data' => 'abc'] + $attributes])), 'archive_corrupt');
 })->with([[['crc' => 123]], [['size' => 99]]]);
 
+it('keeps the typed refusal when the host turns every warning into an exception', function () {
+    $bytes = editing_source_zip([['name' => 'x.xml', 'data' => 'abc', 'crc' => 123]]);
+    // A handler that ignores the @ operator, as some hosts install.
+    set_error_handler(function (int $level, string $message): never {
+        throw new ErrorException($message, 0, $level);
+    });
+    try {
+        editing_archive_refused(fn () => SourceArchive::open($bytes), 'archive_corrupt');
+    } finally {
+        restore_error_handler();
+    }
+});
+
 it('refuses disagreement between local and central member names', function () {
     $bytes = editing_source_zip([['name' => 'item.xml', 'data' => 'abc']]);
     $bytes[30] = 'X';

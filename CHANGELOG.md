@@ -2,10 +2,16 @@
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-25
+
 ### Changed
 
 - fancy-conformance range moved to ^0.64.0 (dev-only; was 0.62). Test-only; no runtime change, nothing to do.
 - Conformance fixtures 0.62.0: the `dark-slide/table-cell-model` rows are now pinned at fancy-conformance 0.62.0 (was 0.34). Test-only; no runtime change, nothing to do.
+
+### Fixed
+
+- **A corrupt archive entry always gives the typed `archive_corrupt` refusal.** PHP warns about such an entry, and a host whose error handler ignores `@` got its own exception instead. Nothing to do.
 
 ## [0.23.0] - 2026-11-19
 
