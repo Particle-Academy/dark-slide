@@ -250,14 +250,12 @@ slide and theme parts. Two rules keep that true, and both are easy to undo:
   and wants the same runs, colours and face. Any edit makes it a plain text box.
   So a change to the highlighter turns the code blocks of older files into text.
 
-### 9. The rel-id collision is reproduced, not fixed
+### 9. A relationship id is used once in a part
 
-Image relationship ids come from a **global** media counter while a slide's own
-rels start at `rId1`, so one image on one slide already emits two
-`<Relationship Id="rId1">` entries. Every `.pptx` with an image that any of the
-three engines has written carries it. **Do not fix it here alone** — that breaks
-part-level parity, which is the only cross-runtime guarantee the trio has. It
-needs one coordinated release across all three.
+A slide's own relationships are `rId1` (layout) and `rId2` (notes). Everything
+else on it has a named id: `rIdImage1`, `rIdLink3`, `rIdChart1`. Files written
+before that gave a picture `rId1` too; the reader still opens them, because the
+later entry in the part wins (`relationship-ids.json` holds one).
 
 ## What PPTX cannot express
 
