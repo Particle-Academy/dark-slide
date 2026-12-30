@@ -100,11 +100,12 @@ final class DarkSlide
     /**
      * Read a PPTX file. See {@see Agent::read()}.
      *
+     * @param  array{limits?: array<string, int>}  $options
      * @return array<string, mixed>
      */
-    public function read(string $path): array
+    public function read(string $path, array $options = []): array
     {
-        return Agent::read($path);
+        return Agent::read($path, $options);
     }
 
     /**

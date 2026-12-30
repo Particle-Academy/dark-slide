@@ -79,9 +79,11 @@ final class Agent
      *   - `allowHttpImages` (bool, default false): when true, `http(s)://`
      *     image sources are fetched and embedded. Off by default — fetching
      *     remote URLs is a security boundary the caller must opt into.
+     *   - `limits` (array): of {@see Limits}, `maxLinkLength` applies here. A
+     *     longer `href` is left out, as is one {@see Helpers\Link} does not allow.
      *
      * @param  array<string, mixed>  $deck
-     * @param  array{tempDir?: ?string, allowHttpImages?: bool}  $options
+     * @param  array{tempDir?: ?string, allowHttpImages?: bool, limits?: array<string, int>}  $options
      * @return array{path: string, bytes: int, slides: int}
      *
      * @throws SchemaException
@@ -104,7 +106,7 @@ final class Agent
      * semantics + options as {@see write()}.
      *
      * @param  array<string, mixed>  $deck
-     * @param  array{tempDir?: ?string, allowHttpImages?: bool}  $options
+     * @param  array{tempDir?: ?string, allowHttpImages?: bool, limits?: array<string, int>}  $options
      *
      * @throws SchemaException
      */
@@ -164,7 +166,7 @@ final class Agent
      * {@see EmbeddedFonts}. A font that cannot be embedded throws
      * {@see FontEmbeddingException} before anything is written.
      *
-     * @param  array{tempDir?: ?string, allowHttpImages?: bool, images?: ImageResolver, charts?: ChartRenderer, fonts?: array<string, array<string, string>>}  $options
+     * @param  array{tempDir?: ?string, allowHttpImages?: bool, images?: ImageResolver, charts?: ChartRenderer, fonts?: array<string, array<string, string>>, limits?: array<string, int>}  $options
      */
     private static function makeWriter(array $options): PptxWriter
     {
@@ -178,6 +180,7 @@ final class Agent
             $images instanceof ImageResolver ? $images : null,
             $charts instanceof ChartRenderer ? $charts : null,
             is_array($fonts) && $fonts !== [] ? EmbeddedFonts::fromOptions($fonts) : null,
+            Limits::from($options)['maxLinkLength'],
         );
     }
 
@@ -187,11 +190,17 @@ final class Agent
      * there comes back where the schema has a field for exactly that; anything
      * else (masters, other animation effects) is left out, never an error.
      *
+     * `limits` changes what an untrusted file can make this do; the defaults are
+     * safe. {@see Limits} lists them all:
+     *
+     *   Agent::read($path, ['limits' => ['maxArchiveBytes' => 200_000_000]]);
+     *
+     * @param  array{limits?: array<string, int>}  $options
      * @return array<string, mixed>
      */
-    public static function read(string $path): array
+    public static function read(string $path, array $options = []): array
     {
-        return (new PptxReader())->read($path);
+        return (new PptxReader())->read($path, $options);
     }
 
     /**
@@ -205,16 +214,19 @@ final class Agent
      * Macro-enabled packages (.potm, .pptm) are refused, never converted, and
      * so are OpenDocument presentations: dark-slide does not read them.
      *
+     * @param  array{limits?: array<string, int>}  $options  see {@see Limits::ARCHIVE}
+     *
      * @throws \DarkSlide\Exceptions\OfficeTemplateRefused
      * @throws \DarkSlide\Exceptions\ArchiveRefused
      */
-    public static function convertTemplate(string $bytesOrPath, ?string $to = null): string
+    public static function convertTemplate(string $bytesOrPath, ?string $to = null, array $options = []): string
     {
+        $limits = Limits::archive(Limits::from($options));
         // A NUL byte means bytes; so does anything too long to be a path.
         $isPath = ! str_contains($bytesOrPath, "\0") && strlen($bytesOrPath) <= 4096 && is_file($bytesOrPath);
-        $bytes = $isPath ? \DarkSlide\Archive\SourceArchive::fromPath($bytesOrPath)->toBytes() : $bytesOrPath;
+        $bytes = $isPath ? \DarkSlide\Archive\SourceArchive::fromPath($bytesOrPath, $limits)->toBytes() : $bytesOrPath;
 
-        return \DarkSlide\Archive\OfficeTemplate::convert($bytes, $to);
+        return \DarkSlide\Archive\OfficeTemplate::convert($bytes, $to, $limits);
     }
 
     /**

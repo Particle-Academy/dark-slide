@@ -125,7 +125,7 @@ final class BoxDecoration
     private static function fill(array $style, int $widthEmu, array $theme = []): string
     {
         $bar = is_array($style['accentBar'] ?? null) ? $style['accentBar'] : null;
-        $hasFill = isset($style['fill']) && $style['fill'] !== false && $style['fill'] !== 'none';
+        $hasFill = isset($style['fill']) && ! in_array($style['fill'], [false, 'none', 'transparent'], true);
 
         if ($bar === null) {
             if (! $hasFill) {

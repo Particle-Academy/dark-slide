@@ -13,7 +13,8 @@ use DarkSlide\Tests\Support\ReadBackPackage;
  */
 it('reads', function (array $case) {
     $bytes = ReadBackPackage::bytes($case);
-    $deck = (new PptxReader())->fromBytes($bytes);
+    $options = isset($case['limits']) ? ['limits' => $case['limits']] : [];
+    $deck = (new PptxReader())->fromBytes($bytes, $options);
     $slide = $deck['slides'][0];
     $expect = $case['expect'];
 

@@ -22,23 +22,19 @@ final class CodeBlock
 {
     private const BACKGROUND = '#0F172A';
 
-    /** Highlighting takes longer than its input is long, so both are bounded. */
-    private const MAX_LINE = 5000;
-
-    private const MAX_LANGUAGE = 64;
-
     /**
      * @param  int  $budget  how many more characters this read may highlight; reduced by what was used
+     * @param  array<string, int>  $limits  {@see \DarkSlide\Limits}
      * @return array{code: string, language?: string, style: array{fontSize: int|float}}|null
      */
-    public static function read(SimpleXMLElement $sp, ?SimpleXMLElement $spPr, ?SimpleXMLElement $body, string $mono, int &$budget): ?array
+    public static function read(SimpleXMLElement $sp, ?SimpleXMLElement $spPr, ?SimpleXMLElement $body, string $mono, int &$budget, array $limits): ?array
     {
         $note = self::note($sp);
         if ($note === null || $body === null || Drawing::color(Drawing::child($spPr, 'solidFill')) !== self::BACKGROUND) {
             return null;
         }
         $language = Drawing::attr($note, 'language');
-        if (strlen($language) > self::MAX_LANGUAGE) {
+        if (strlen($language) > $limits['maxCodeLanguageLength']) {
             return null;
         }
 
@@ -74,7 +70,7 @@ final class CodeBlock
                 $runs[] = [$text, Drawing::color(Drawing::child($rPr, 'solidFill'))];
             }
             $budget -= strlen($line);
-            if (strlen($line) > self::MAX_LINE || $budget < 0 || $runs !== self::highlighted($line, $language)) {
+            if (strlen($line) > $limits['maxCodeLineLength'] || $budget < 0 || $runs !== self::highlighted($line, $language)) {
                 return null;
             }
             $lines[] = $line;

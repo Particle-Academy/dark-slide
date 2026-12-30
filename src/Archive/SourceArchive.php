@@ -5,16 +5,12 @@ declare(strict_types=1);
 namespace DarkSlide\Archive;
 
 use DarkSlide\Exceptions\ArchiveRefused;
+use DarkSlide\Limits;
 use ZipArchive;
 
 /** @internal Immutable, bounded reader input; retains opaque bytes and never extracts files. */
 final class SourceArchive
 {
-    private const DEFAULTS = [
-        'maxArchiveBytes' => 67108864, 'maxEntries' => 16384, 'maxPartBytes' => 67108864,
-        'maxExpandedBytes' => 268435456, 'maxCompressionRatio' => 1000,
-    ];
-
     private function __construct(
         private readonly string $original,
         private readonly array $parts,
@@ -69,12 +65,12 @@ final class SourceArchive
     private static function limits(array $limits): array
     {
         foreach ($limits as $key => $value) {
-            if (! array_key_exists($key, self::DEFAULTS) || ! is_int($value) || $value < 1) {
+            if (! array_key_exists($key, Limits::ARCHIVE) || ! is_int($value) || $value < 1) {
                 throw new ArchiveRefused('archive_limits');
             }
         }
 
-        return $limits + self::DEFAULTS;
+        return $limits + Limits::ARCHIVE;
     }
 
     private static function decode(string $bytes, array $records, string $comment): self

@@ -10,9 +10,11 @@ use DarkSlide\Helpers\Color;
 use DarkSlide\Helpers\DesignUnits;
 use DarkSlide\Helpers\Emu;
 use DarkSlide\Helpers\ImageFit;
+use DarkSlide\Helpers\Link;
 use DarkSlide\Helpers\MarkdownInline;
 use DarkSlide\Helpers\SyntaxHighlighter;
 use DarkSlide\Helpers\Xml;
+use DarkSlide\Limits;
 use DarkSlide\Schema\Schema;
 use DarkSlide\Table\Composites;
 use DarkSlide\Table\TableResolver;
@@ -154,6 +156,7 @@ final class PptxWriter
      *                                 embedded. OFF by default — fetching
      *                                 remote URLs is a security boundary the
      *                                 caller must opt into.
+     * @param  int  $maxLinkLength  An `href` of more bytes is left out.
      */
     public function __construct(
         private ?string $tempDir = null,
@@ -161,6 +164,7 @@ final class PptxWriter
         private ?\DarkSlide\ImageResolver $images = null,
         private ?\DarkSlide\ChartRenderer $charts = null,
         private ?EmbeddedFonts $fonts = null,
+        private int $maxLinkLength = Limits::CONTENT['maxLinkLength'],
     ) {
     }
 
@@ -1617,7 +1621,8 @@ final class PptxWriter
      * relationship and inject `<a:hlinkClick r:id="…">` into the shape's first
      * `<p:cNvPr>` (the relationships + drawingml namespaces are already declared
      * on the slide root, so the element needs no extra xmlns). No-op when there
-     * is no href or no shape XML.
+     * is no href, no shape XML, or the href is one {@see Link} does not allow:
+     * whoever clicks it did not write it.
      *
      * @param  array<string, mixed>  $element
      * @param  list<array{id: string, type: string, target: string, mode?: string}>  $rels
@@ -1625,7 +1630,7 @@ final class PptxWriter
     private function applyHyperlink(string $xml, array $element, int $shapeId, array &$rels): string
     {
         $href = $element['href'] ?? null;
-        if (!is_string($href) || $href === '' || $xml === '') {
+        if (!is_string($href) || $xml === '' || !Link::allowed($href, $this->maxLinkLength)) {
             return $xml;
         }
 

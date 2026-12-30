@@ -10,6 +10,8 @@ use DarkSlide\Archive\SourceArchive;
 use DarkSlide\Helpers\DesignUnits;
 use DarkSlide\Helpers\Emu;
 use DarkSlide\Helpers\ImageFit;
+use DarkSlide\Helpers\Link;
+use DarkSlide\Limits;
 use HashContext;
 use SimpleXMLElement;
 
@@ -73,23 +75,18 @@ final class PptxReader
         'Text Image' => ['text-image', 'picTx'], 'Quote' => ['quote', 'obj'],
     ];
 
-    /** What a link may point at. The file is untrusted, and a deck's `href` ends up in a page. */
-    private const LINK_SCHEMES = ['http', 'https', 'mailto', 'tel'];
+    /**
+     * What this read keeps to: {@see Limits}.
+     *
+     * @var array<string, int>
+     */
+    private array $limits = Limits::ARCHIVE + Limits::CONTENT;
 
-    private const MAX_LINK = 8192;
+    /** Characters of code this read may still highlight again to check that it is code. */
+    private int $codeBudget = 0;
 
-    /** Characters of code one read() will highlight again to check that it is code. */
-    private const CODE_BUDGET = 500000;
-
-    /** Chart points one read() will make up for a count the file claims but does not fill. */
-    private const BLANK_POINTS = 100000;
-
-    private int $codeBudget = self::CODE_BUDGET;
-
-    private int $blankPoints = self::BLANK_POINTS;
-
-    /** Groups inside groups past this depth are passed over. */
-    private const MAX_GROUP_DEPTH = 32;
+    /** Chart points this read may still make up for a count the file claims but does not fill. */
+    private int $blankPoints = 0;
 
     /**
      * The groups around the element being read, outermost first.
@@ -136,19 +133,25 @@ final class PptxReader
     private int $slideHeightEmu = Emu::DEFAULT_SLIDE_HEIGHT;
 
     /**
+     * @param  array{limits?: array<string, int>}  $options  see {@see Limits}
      * @return array<string, mixed>
      */
-    public function read(string $path): array
+    public function read(string $path, array $options = []): array
     {
-        return $this->fromArchive(SourceArchive::fromPath($path));
+        $this->limits = Limits::from($options);
+
+        return $this->fromArchive(SourceArchive::fromPath($path, Limits::archive($this->limits)));
     }
 
     /**
+     * @param  array{limits?: array<string, int>}  $options  see {@see Limits}
      * @return array<string, mixed>
      */
-    public function fromBytes(string $bytes): array
+    public function fromBytes(string $bytes, array $options = []): array
     {
-        return $this->fromArchive(SourceArchive::open($bytes));
+        $this->limits = Limits::from($options);
+
+        return $this->fromArchive(SourceArchive::open($bytes, Limits::archive($this->limits)));
     }
 
     private function fromArchive(SourceArchive $zip): array
@@ -158,8 +161,8 @@ final class PptxReader
         // instance may be handed a second file.
         $this->slideNumber = 0;
         $this->slideFallbackIds = 0;
-        $this->codeBudget = self::CODE_BUDGET;
-        $this->blankPoints = self::BLANK_POINTS;
+        $this->codeBudget = $this->limits['maxCodeCharacters'];
+        $this->blankPoints = $this->limits['maxBlankChartPoints'];
 
         try {
             $this->currentZip = $zip;
@@ -454,9 +457,8 @@ final class PptxReader
 
     /**
      * Where a whole element links to, or null. Only a target outside the file,
-     * only http, https, mailto, tel or an address without a scheme, and never one
-     * with a control character in it, which a browser drops before it looks at
-     * the scheme. A jump inside the deck has no field to go in.
+     * and only what {@see Link} allows: the file is untrusted, and a deck's
+     * `href` ends up in a page. A jump inside the deck has no field to go in.
      *
      * (A refused link would go on a future list of what a read left out.)
      */
@@ -468,16 +470,7 @@ final class PptxReader
         if ($rel === null || ! $rel['external'] || ! str_ends_with($rel['type'], '/hyperlink')) {
             return null;
         }
-        $href = $rel['raw'];
-        if ($href === '' || strlen($href) > self::MAX_LINK || preg_match('/^ |[\x00-\x1F\x7F]/', $href) === 1) {
-            return null;
-        }
-        // What stands before the first colon is a scheme unless a path began.
-        if (preg_match('/^([^:\/?#]*):/', $href, $m) === 1 && ! in_array(strtolower($m[1]), self::LINK_SCHEMES, true)) {
-            return null;
-        }
-
-        return $href;
+        return Link::allowed($rel['raw'], $this->limits['maxLinkLength']) ? $rel['raw'] : null;
     }
 
     /**
@@ -688,7 +681,7 @@ final class PptxReader
      * alternatives, the first one that gives an element is used and the rest
      * are not, because they are the same thing drawn again.
      *
-     * Passed over: connectors, ink, and groups nested deeper than MAX_GROUP_DEPTH.
+     * Passed over: connectors, ink, and groups nested deeper than `maxGroupDepth`.
      *
      * @return list<array<string, mixed>>
      */
@@ -700,7 +693,7 @@ final class PptxReader
         foreach ($tree->xpath('p:sp|p:pic|p:graphicFrame|p:grpSp|mc:AlternateContent') ?: [] as $node) {
             switch ($node->getName()) {
                 case 'grpSp':
-                    if (count($this->groups) < self::MAX_GROUP_DEPTH) {
+                    if (count($this->groups) < $this->limits['maxGroupDepth']) {
                         $this->groups[] = $this->groupSpace($node);
                         array_push($elements, ...$this->readTree($node));
                         array_pop($this->groups);
@@ -754,7 +747,7 @@ final class PptxReader
             ];
             unset($elements[$i][self::SHAPE_ID]);
         }
-        foreach (SlideMotion::animations($slide, $shapes) as $i => $animation) {
+        foreach (SlideMotion::animations($slide, $shapes, $this->limits['maxAnimationDepth']) as $i => $animation) {
             $elements[$i]['animation'] = $animation;
         }
 
@@ -1091,13 +1084,20 @@ final class PptxReader
     }
 
     /**
-     * An id for an element whose `<p:cNvPr>` carries no `name` to borrow one
-     * from: its position in the file, as `imported-<slide>-<nth>`. Callers
-     * reach it through `??`, which does not evaluate it unless the name is
-     * genuinely absent, so the numbering stays tied to the file rather than to
-     * how many elements were parsed.
+     * An element's name in the file, or, when it has none or an empty one, its
+     * position in the file as `imported-<slide>-<nth>`: a deck's ids must say
+     * something. Asked for only when the name is missing, so the numbering stays
+     * tied to the file rather than to how many elements were parsed.
      */
-    private function nextFallbackId(string $prefix = 'imported-'): string
+    private function elementId(SimpleXMLElement $node, string $prefix = 'imported-'): string
+    {
+        $node->registerXPathNamespace('p', self::NS_P);
+        $name = (string) ($node->xpath('.//p:cNvPr')[0]['name'] ?? '');
+
+        return $name !== '' ? $name : $this->nextFallbackId($prefix);
+    }
+
+    private function nextFallbackId(string $prefix): string
     {
         $this->slideFallbackIds++;
 
@@ -1118,7 +1118,7 @@ final class PptxReader
         }
 
         $base = [
-            'id' => (string) ($sp->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId()),
+            'id' => $this->elementId($sp),
             ...$this->geometry($box),
         ];
 
@@ -1130,7 +1130,7 @@ final class PptxReader
         $width = Emu::fromFracX($base['w']);
         $height = Emu::fromFracY($base['h'], $this->writtenHeight());
 
-        $code = $isTextBox ? CodeBlock::read($sp, $spPr, $body, $this->monoTypeface, $this->codeBudget) : null;
+        $code = $isTextBox ? CodeBlock::read($sp, $spPr, $body, $this->monoTypeface, $this->codeBudget, $this->limits) : null;
         if ($code !== null) {
             return $base + ['type' => 'code'] + $code;
         }
@@ -1207,7 +1207,7 @@ final class PptxReader
         $alt = (string) ($pic->xpath('p:nvPicPr/p:cNvPr')[0]['descr'] ?? '');
 
         return [
-            'id' => (string) ($pic->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId()),
+            'id' => $this->elementId($pic),
             'type' => 'image',
             ...$this->geometry($box),
             'src' => $src,
@@ -1283,7 +1283,7 @@ final class PptxReader
         $table = TableReader::read($tbl);
 
         return $table === null ? null : [
-            'id' => (string) ($gf->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId('imported-table-')),
+            'id' => $this->elementId($gf, 'imported-table-'),
             'type' => 'table',
             ...$this->geometry($box),
             ...$table,
@@ -1442,7 +1442,7 @@ final class PptxReader
         }
 
         return [
-            'id' => (string) ($gf->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId('imported-chart-')),
+            'id' => $this->elementId($gf, 'imported-chart-'),
             'type' => 'chart',
             ...$this->geometry($box),
             'option' => $option,

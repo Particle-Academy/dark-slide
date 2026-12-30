@@ -34,9 +34,6 @@ final class SlideMotion
     /** A time in the file is a 32-bit count of milliseconds. */
     private const MAX_MS = 2147483647;
 
-    /** PowerPoint nests an effect two levels below its click; nothing nests deeper. */
-    private const MAX_NESTING = 4;
-
     /**
      * The slide's own transition, or null.
      *
@@ -97,11 +94,12 @@ final class SlideMotion
      * The entrance animation of each element, by its place in `$shapes`.
      *
      * @param  list<array{spid: string, paragraphs: int|null}>  $shapes  the slide's elements in order; `paragraphs` is null for anything but text
+     * @param  int  $maxDepth  levels searched below a click; PowerPoint puts an effect on the second
      * @return array<int, array<string, mixed>>
      */
-    public static function animations(SimpleXMLElement $slide, array $shapes): array
+    public static function animations(SimpleXMLElement $slide, array $shapes, int $maxDepth): array
     {
-        $builds = self::builds($slide);
+        $builds = self::builds($slide, $maxDepth);
         if ($builds === []) {
             return [];
         }
@@ -268,7 +266,7 @@ final class SlideMotion
      *
      * @return list<Build>
      */
-    private static function builds(SimpleXMLElement $slide): array
+    private static function builds(SimpleXMLElement $slide, int $maxDepth): array
     {
         $timing = self::slidePart($slide, 'timing');
         $root = self::child(self::child(self::child($timing, 'tnLst'), 'par'), 'cTn');
@@ -286,7 +284,7 @@ final class SlideMotion
         foreach (self::child($main, 'childTnLst')?->children(self::NS_P) ?? [] as $click) {
             $effects = [];
             foreach (self::child(self::child($click, 'cTn'), 'childTnLst')?->children(self::NS_P) ?? [] as $par) {
-                self::effectNodes($par, 0, 1, $effects);
+                self::effectNodes($par, 0, $maxDepth, $effects);
             }
             $lead = null;
             foreach ($effects as [$timeNode, $wait, $own]) {
@@ -311,9 +309,9 @@ final class SlideMotion
      *
      * @param  list<array{SimpleXMLElement, int, int|null}>  $found
      */
-    private static function effectNodes(SimpleXMLElement $par, int $wait, int $level, array &$found): void
+    private static function effectNodes(SimpleXMLElement $par, int $wait, int $levels, array &$found): void
     {
-        $timeNode = $par->getName() === 'par' ? self::child($par, 'cTn') : null;
+        $timeNode = $levels > 0 && $par->getName() === 'par' ? self::child($par, 'cTn') : null;
         if ($timeNode === null) {
             return;
         }
@@ -324,10 +322,8 @@ final class SlideMotion
 
             return;
         }
-        if ($level < self::MAX_NESTING) {
-            foreach (self::child($timeNode, 'childTnLst')?->children(self::NS_P) ?? [] as $child) {
-                self::effectNodes($child, min(self::MAX_MS, $wait + ($own ?? 0)), $level + 1, $found);
-            }
+        foreach (self::child($timeNode, 'childTnLst')?->children(self::NS_P) ?? [] as $child) {
+            self::effectNodes($child, min(self::MAX_MS, $wait + ($own ?? 0)), $levels - 1, $found);
         }
     }
 

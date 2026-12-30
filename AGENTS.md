@@ -63,7 +63,11 @@ deck writes with no translation.
   continued. Split it across slides.
 - **Untrusted archives:** reads enforce size, member-count and expansion limits
   and throw `DarkSlide\Exceptions\ArchiveRefused` with a constant `reason`.
+  Every limit can be set: `Agent::read($path, ['limits' => ['maxEntries' => 500]])`.
+  The README lists them.
   `.potm` and another family's template throw `OfficeTemplateRefused`.
+- **`href` is `http`, `https`, `mailto`, `tel` or an address without a scheme.**
+  Any other is left out, by the writer and the reader alike.
 - **`read()` is deterministic**: the deck id is a digest of the content, so two
   reads of the same structure diff to nothing.
 

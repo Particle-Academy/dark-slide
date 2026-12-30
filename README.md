@@ -19,8 +19,8 @@ Google Slides, and LibreOffice Impress.
 
 ## Why
 
-Archive reads enforce limits of 64 MiB input/part, 256 MiB expanded data,
-16,384 members and 1000:1 expansion. Corrupt, duplicate, unsafe or unsupported
+Archive reads enforce [limits you can set](#limits): 64 MiB input/part, 256 MiB
+expanded data, 16,384 members and 1000:1 expansion by default. Corrupt, duplicate, unsafe or unsupported
 ZIP entries raise `DarkSlide\Exceptions\ArchiveRefused` with a constant `reason`.
 These archive checks do not promise support for every PowerPoint XML construct.
 
@@ -211,6 +211,34 @@ Refused with `DarkSlide\Exceptions\OfficeTemplateRefused` (constant `reason`):
 converted either) and a package declaring another family's template
 (`family_mismatch`). The archive guards apply first. OpenDocument `.otp` /
 `.odp` are not handled: dark-slide has no ODF presentation reader.
+
+### Limits
+
+A file can come from anyone, so a read is bounded. Every bound is yours to set:
+raise one for files you trust, lower one to be stricter.
+
+```php
+$deck = Agent::read('huge.pptx', ['limits' => ['maxArchiveBytes' => 200_000_000]]);
+```
+
+| Limit | Default | Past it |
+| --- | --- | --- |
+| `maxArchiveBytes` | 67108864 | the file is refused: its size |
+| `maxEntries` | 16384 | the file is refused: how many parts it holds |
+| `maxPartBytes` | 67108864 | the file is refused: one part, expanded |
+| `maxExpandedBytes` | 268435456 | the file is refused: all parts, expanded |
+| `maxCompressionRatio` | 1000 | the file is refused: how much a part expands |
+| `maxGroupDepth` | 32 | what is in a deeper group is left out |
+| `maxLinkLength` | 8192 | the link is left out, by the writer too |
+| `maxCodeCharacters` | 500000 | later code blocks in the file read as text |
+| `maxCodeLineLength` | 5000 | the code block reads as text |
+| `maxCodeLanguageLength` | 64 | the code block reads as text |
+| `maxBlankChartPoints` | 100000 | points the file claims but does not hold are left out |
+| `maxAnimationDepth` | 4 | an effect nested deeper below its click is left out |
+
+Lengths of text are UTF-8 bytes. `convertTemplate()` takes the first five, and `write()` and `toBytes()`
+take `maxLinkLength`. A name that is not in the table, or a value that is not a
+whole number, raises `ArchiveRefused` with the reason `archive_limits`.
 
 ## Agent tool-use surface
 

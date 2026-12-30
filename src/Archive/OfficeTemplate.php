@@ -124,14 +124,16 @@ final class OfficeTemplate
      * `$to` null flips whichever it is.
      *
      * @throws OfficeTemplateRefused
+     * @param  array<string, int>  $limits  {@see \DarkSlide\Limits::ARCHIVE}
+     *
      * @throws \DarkSlide\Exceptions\ArchiveRefused through the archive guard
      */
-    public static function convert(string $bytes, ?string $to = null): string
+    public static function convert(string $bytes, ?string $to = null, array $limits = []): string
     {
         if ($to !== null && $to !== self::DOCUMENT && $to !== self::TEMPLATE) {
             throw new OfficeTemplateRefused('bad_target');
         }
-        $zip = SourceArchive::open($bytes);
+        $zip = SourceArchive::open($bytes, $limits);
         $kind = self::kind($zip);
         $to ??= $kind === self::TEMPLATE ? self::DOCUMENT : self::TEMPLATE;
         if ($to === $kind) {
@@ -177,7 +179,7 @@ final class OfficeTemplate
         }
 
         $out = self::rebuild($zip, $replacements);
-        if (self::kind(SourceArchive::open($out)) !== $to) {
+        if (self::kind(SourceArchive::open($out, $limits)) !== $to) {
             throw new LogicException('Template conversion did not produce the requested kind.');
         }
 
