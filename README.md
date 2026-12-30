@@ -138,7 +138,7 @@ them on.
 the deck and its slides, the theme's name, `theme.slideWidth`, `narration`,
 slide `metadata`, a background's `imageFit`, and an element's `z`, `locked` and
 `hidden`. `theme.defaultTransition` comes back on each slide, `html` text as
-markdown, and a `kpiBand` or `metadataGrid` as the table it became. The whole
+the plain text it was written as, and a `kpiBand` or `metadataGrid` as the table it became. The whole
 list, with the reason for each, is `notRecoverable` in
 `tests/fixtures/round-trip-cases.json`.
 
