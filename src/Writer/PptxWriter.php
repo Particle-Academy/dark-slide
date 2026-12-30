@@ -861,7 +861,7 @@ final class PptxWriter
     private function buildTransition(mixed $transition, mixed $fallback): string
     {
         $spec = is_array($transition) ? $transition : null;
-        if ($spec === null || ($spec['kind'] ?? null) === null || ($spec['kind'] ?? null) === 'none') {
+        if (($spec['kind'] ?? null) === null) {
             $spec = is_array($fallback) ? $fallback : null;
         }
         if ($spec === null) {
@@ -2867,7 +2867,7 @@ final class PptxWriter
      */
     private function bulletMarkup(mixed $bullet): string
     {
-        if ($bullet === null || $bullet === '') {
+        if ($bullet === null || $bullet === '' || $bullet === true) {
             return '<a:buFont typeface="Arial"/><a:buChar char="•"/>';
         }
         if ($bullet === 'none' || $bullet === false) {

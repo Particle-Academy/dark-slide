@@ -469,7 +469,8 @@ final class SlideMotion
         $values = [];
         foreach (self::child($anim, 'tavLst')?->children(self::NS_P) ?? [] as $tav) {
             $val = self::child($tav, 'val');
-            $values[self::attr($tav, 'tm')] = self::attr(self::child($val, 'strVal') ?? self::child($val, 'fltVal'), 'val');
+            // LibreOffice leaves out the time of the start.
+            $values[self::attr($tav, 'tm') ?: '0'] = self::attr(self::child($val, 'strVal') ?? self::child($val, 'fltVal'), 'val');
         }
 
         return count($values) === 2 && isset($values['0'], $values['100000']) ? [$values['0'], $values['100000']] : null;
