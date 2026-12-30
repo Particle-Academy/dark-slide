@@ -68,6 +68,9 @@ final class PptxReader
     /** Holds an element's id in the file until its slide has been read; never returned. */
     private const SHAPE_ID = '#shape';
 
+    /** The same for how many paragraphs it has, which is not how many lines. */
+    private const PARAGRAPHS = '#paragraphs';
+
     /** The names the writer gives its layouts, with the type it gives each. */
     private const LAYOUTS = [
         'Title' => ['title', 'title'], 'Title Content' => ['title-content', 'obj'], 'Two Column' => ['two-column', 'twoObj'],
@@ -722,6 +725,8 @@ final class PptxReader
                             $element['href'] = $href;
                         }
                         $element[self::SHAPE_ID] = (string) ($node->xpath('.//p:cNvPr')[0]['id'] ?? '');
+                        $node->registerXPathNamespace('a', self::NS_A);
+                        $element[self::PARAGRAPHS] = count($node->xpath('p:txBody/a:p') ?: []);
                         $elements[] = $element;
                     }
             }
@@ -743,9 +748,9 @@ final class PptxReader
         foreach ($elements as $i => $element) {
             $shapes[] = [
                 'spid' => $element[self::SHAPE_ID],
-                'paragraphs' => $element['type'] === 'text' ? substr_count($element['content'], "\n") + 1 : null,
+                'paragraphs' => $element['type'] === 'text' ? $element[self::PARAGRAPHS] : null,
             ];
-            unset($elements[$i][self::SHAPE_ID]);
+            unset($elements[$i][self::SHAPE_ID], $elements[$i][self::PARAGRAPHS]);
         }
         foreach (SlideMotion::animations($slide, $shapes, $this->limits['maxAnimationDepth']) as $i => $animation) {
             $elements[$i]['animation'] = $animation;

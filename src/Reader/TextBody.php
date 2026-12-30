@@ -47,7 +47,7 @@ final class TextBody
         $paragraphs = [];
         foreach ($body->children(Drawing::NS_A) as $child) {
             if ($child->getName() === 'p') {
-                $paragraphs[] = $this->paragraph($child);
+                array_push($paragraphs, ...$this->lines($child));
             }
         }
 
@@ -127,22 +127,34 @@ final class TextBody
         return self::all($items, static fn (array $item): bool => $item[$key] === $first) ? $first : null;
     }
 
-    /** @return Paragraph */
-    private function paragraph(SimpleXMLElement $p): array
+    /**
+     * A paragraph's lines, each as a paragraph: a deck has no other way to say
+     * that a line ends. Only the first carries the list marker. A field is the
+     * text it shows.
+     *
+     * @return non-empty-list<Paragraph>
+     */
+    private function lines(SimpleXMLElement $p): array
     {
         $pPr = Drawing::child($p, 'pPr');
-        $runs = [];
+        $lines = [[]];
+        $n = 0;
         $end = null;
         foreach ($p->children(Drawing::NS_A) as $child) {
-            if ($child->getName() === 'r') {
-                $runs[] = $this->run(Drawing::child($child, 'rPr'), (string) (Drawing::child($child, 't') ?? ''));
+            if (in_array($child->getName(), ['r', 'fld'], true)) {
+                $lines[$n][] = $this->run(Drawing::child($child, 'rPr'), (string) (Drawing::child($child, 't') ?? ''));
+            } elseif ($child->getName() === 'br') {
+                // Without words, how they would look is all there is to read.
+                if ($lines[$n] === []) {
+                    $lines[$n][] = $this->run(Drawing::child($child, 'rPr'), '');
+                }
+                $lines[++$n] = [];
             } elseif ($child->getName() === 'endParaRPr') {
                 $end = $child;
             }
         }
-        // Without words, how they would look is all there is to read.
-        if ($runs === [] && $end !== null) {
-            $runs[] = $this->run($end, '');
+        if ($lines[$n] === [] && $end !== null) {
+            $lines[$n][] = $this->run($end, '');
         }
 
         // A list by its character, by numbers, or (as the writer says it) with no
@@ -162,15 +174,20 @@ final class TextBody
             $list = $marker = 'none';
         }
 
-        return [
+        $look = [
             'list' => $list,
             'marker' => $marker,
             'line' => Drawing::number(Drawing::child(Drawing::child($pPr, 'lnSpc'), 'spcPct'), 'val'),
             'before' => Drawing::number(Drawing::child(Drawing::child($pPr, 'spcBef'), 'spcPts'), 'val'),
             'after' => Drawing::number(Drawing::child(Drawing::child($pPr, 'spcAft'), 'spcPts'), 'val'),
             'algn' => Drawing::attr($pPr, 'algn'),
-            'runs' => $runs,
         ];
+
+        return array_map(
+            static fn (int $i, array $runs): array => ($i > 0 ? ['list' => null, 'marker' => null] : []) + $look + ['runs' => $runs],
+            array_keys($lines),
+            $lines,
+        );
     }
 
     /** @return Run */
