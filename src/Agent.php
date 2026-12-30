@@ -182,9 +182,10 @@ final class Agent
     }
 
     /**
-     * Read a PPTX file back into the Deck schema. Best-effort: text /
-     * image / shape elements with their geometry come through; styling
-     * fidelity, masters, transitions, animations are dropped.
+     * Read a PPTX file back into the Deck schema. Every field this
+     * package writes and the file holds comes back. What another program put
+     * there comes back where the schema has a field for exactly that; anything
+     * else (masters, other animation effects) is left out, never an error.
      *
      * @return array<string, mixed>
      */

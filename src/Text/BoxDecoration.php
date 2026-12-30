@@ -7,6 +7,7 @@ namespace DarkSlide\Text;
 use DarkSlide\Helpers\Color;
 use DarkSlide\Helpers\DesignUnits;
 use DarkSlide\Helpers\Emu;
+use DarkSlide\Helpers\Xml;
 
 /**
  * The box a text element lives in: its fill, its outline, its corner radius,
@@ -77,11 +78,44 @@ final class BoxDecoration
      */
     public static function roundRectGeometry(float $radiusPx, int $widthEmu, int $heightEmu, array $theme = []): string
     {
-        $shorter = max(1, min($widthEmu, $heightEmu));
-        $adj = (int) round(Emu::fromPt(DesignUnits::toPt($radiusPx, $theme)) / $shorter * 100000);
-        $adj = max(0, min(50000, $adj));
+        return '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ' . self::roundRectAdjust($radiusPx, $widthEmu, $heightEmu, $theme) . '"/></a:avLst></a:prstGeom>';
+    }
 
-        return '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ' . $adj . '"/></a:avLst></a:prstGeom>';
+    /**
+     * That radius as the shape's `adj`: a share of the shorter side.
+     *
+     * @param  array<string, mixed>  $theme
+     */
+    public static function roundRectAdjust(float $radiusPx, int $widthEmu, int $heightEmu, array $theme = []): int
+    {
+        $shorter = max(1, min($widthEmu, $heightEmu));
+
+        return max(0, min(50000, (int) round(Emu::fromPt(DesignUnits::toPt($radiusPx, $theme)) / $shorter * 100000)));
+    }
+
+    /**
+     * Where the bar ends, in 100000ths of the box's width.
+     *
+     * @param  array<string, mixed>  $bar
+     * @param  array<string, mixed>  $theme
+     */
+    public static function accentStop(array $bar, int $widthEmu, array $theme = []): int
+    {
+        $barEmu = Emu::fromPt(self::barWidthPt($bar, $theme));
+        $pos = $widthEmu > 0 ? (int) round($barEmu / $widthEmu * 100000) : 1000;
+
+        return max(1, min(99998, $pos));
+    }
+
+    /**
+     * The inset that clears the bar, when the box states no padding.
+     *
+     * @param  array<string, mixed>  $bar
+     * @param  array<string, mixed>  $theme
+     */
+    public static function accentInsetEmu(array $bar, array $theme = []): int
+    {
+        return Emu::fromPt(self::barWidthPt($bar, $theme) + self::ACCENT_GUTTER_PT);
     }
 
     /**
@@ -105,9 +139,7 @@ final class BoxDecoration
         [$barHex] = Color::parse((string) ($bar['color'] ?? '#8B5CF6'), '8B5CF6');
         [$restHex] = Color::parse($hasFill ? (string) $style['fill'] : '#FFFFFF', 'FFFFFF');
 
-        $barEmu = Emu::fromPt(self::barWidthPt($bar, $theme));
-        $pos = $widthEmu > 0 ? (int) round($barEmu / $widthEmu * 100000) : 1000;
-        $pos = max(1, min(99998, $pos));
+        $pos = self::accentStop($bar, $widthEmu, $theme);
 
         $right = ($bar['side'] ?? 'left') === 'right';
 
@@ -148,7 +180,7 @@ final class BoxDecoration
         }
         [$hex] = Color::parse((string) ($border['color'] ?? '#CBD5E1'), 'CBD5E1');
         $dash = ($border['style'] ?? 'solid') !== 'solid'
-            ? '<a:prstDash val="' . (string) $border['style'] . '"/>'
+            ? '<a:prstDash val="' . Xml::attr((string) $border['style']) . '"/>'
             : '';
 
         return '<a:ln w="' . Emu::fromPt($width) . '"><a:solidFill><a:srgbClr val="' . $hex . '"/></a:solidFill>' . $dash . '</a:ln>';

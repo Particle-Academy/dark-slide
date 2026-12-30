@@ -127,6 +127,13 @@ final class PptxWriter
     /** Extension uri under which the deck's mono typeface is recorded in theme1.xml. */
     public const MONO_FONT_EXT_URI = 'urn:particle-academy:dark-slide:mono-font';
 
+    /**
+     * Extension uri under which a code block says that it is one, on its shape's
+     * `<p:nvPr>`, with the language it was highlighted in. Without it a code
+     * block is a text box in a mono face, and reads back as that.
+     */
+    public const CODE_EXT_URI = 'urn:particle-academy:dark-slide:code';
+
     /** Namespace for DarkSlide's own elements inside an `<a:ext>`. */
     public const NS_DARK_SLIDE = 'urn:particle-academy:dark-slide';
 
@@ -786,7 +793,7 @@ final class PptxWriter
                     ($element['type'] ?? null) === 'text'
                     && !empty($element['animation']['byParagraph'])
                 ) {
-                    $paragraphCount = count(explode("\n", (string) ($element['content'] ?? '')));
+                    $paragraphCount = count(explode("\n", self::newlines((string) ($element['content'] ?? ''))));
                 }
 
                 $animatedBuilds[] = [
@@ -1745,7 +1752,7 @@ final class PptxWriter
             . '</p:nvPicPr>'
             . $blipFill
             . '<p:spPr>'
-            . '<a:xfrm><a:off x="' . $offX . '" y="' . $offY . '"/><a:ext cx="' . $extW . '" cy="' . $extH . '"/></a:xfrm>'
+            . '<a:xfrm' . $this->rotAttr($element) . '><a:off x="' . $offX . '" y="' . $offY . '"/><a:ext cx="' . $extW . '" cy="' . $extH . '"/></a:xfrm>'
             . '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
             . '</p:spPr>'
             . '</p:pic>';
@@ -1896,7 +1903,9 @@ final class PptxWriter
             . '<p:nvSpPr>'
             . '<p:cNvPr id="' . $shapeId . '" name="' . Xml::attr((string) $id) . '"/>'
             . '<p:cNvSpPr txBox="1"/>'
-            . '<p:nvPr/>'
+            . '<p:nvPr><p:extLst><p:ext uri="' . self::CODE_EXT_URI . '">'
+            . '<ds:code xmlns:ds="' . self::NS_DARK_SLIDE . '"' . ((string) $language !== '' ? ' language="' . Xml::attr((string) $language) . '"' : '') . '/>'
+            . '</p:ext></p:extLst></p:nvPr>'
             . '</p:nvSpPr>'
             . '<p:spPr>'
             . $xfrm
@@ -1918,7 +1927,7 @@ final class PptxWriter
         // same 12pt on the default canvas.
         $sz = Emu::hundredthsOfPoint(DesignUnits::fontPt($fontSizePx, $this->deckTheme));
         $paragraphs = '';
-        $lines = explode("\n", $code);
+        $lines = explode("\n", self::newlines($code));
         foreach ($lines as $line) {
             $tokens = SyntaxHighlighter::tokenize($line, $language);
             $runs = '';
@@ -1983,7 +1992,6 @@ final class PptxWriter
             $rowsXml .= '<a:tr h="' . Emu::fromPt((float) $row['height']) . '">' . $cells . '</a:tr>';
         }
 
-        $xfrm = $this->xfrmFromFractions($element);
         $id = $element['id'] ?? "table-{$shapeId}";
 
         // "No Style, No Grid". Every fill and every rule is now stated per
@@ -1999,7 +2007,7 @@ final class PptxWriter
             . '<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr>'
             . '<p:nvPr/>'
             . '</p:nvGraphicFramePr>'
-            . '<p:xfrm>' . substr($xfrm, strlen('<a:xfrm>'), -strlen('</a:xfrm>')) . '</p:xfrm>'
+            . $this->frameXfrm($element)
             . '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
             . '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
             . '<a:tbl>'
@@ -2233,8 +2241,6 @@ final class PptxWriter
      */
     private function buildChartFrame(array $element, int $shapeId, string $relId): string
     {
-        $xfrm = $this->xfrmFromFractions($element);
-        $innerXfrm = substr($xfrm, strlen('<a:xfrm>'), -strlen('</a:xfrm>'));
         $id = $element['id'] ?? "chart-{$shapeId}";
 
         return '<p:graphicFrame>'
@@ -2243,7 +2249,7 @@ final class PptxWriter
             . '<p:cNvGraphicFramePr/>'
             . '<p:nvPr/>'
             . '</p:nvGraphicFramePr>'
-            . '<p:xfrm>' . $innerXfrm . '</p:xfrm>'
+            . $this->frameXfrm($element)
             . '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
             . '<a:graphicData uri="' . self::NS_CHART . '">'
             . '<c:chart xmlns:c="' . self::NS_CHART . '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="' . $relId . '"/>'
@@ -2728,7 +2734,7 @@ final class PptxWriter
         $runExtra = $this->runExtraAttrs($style);
 
         $paragraphs = '';
-        $lines = explode("\n", $content);
+        $lines = explode("\n", self::newlines($content));
         foreach ($lines as $line) {
             // Paragraph-level markers: heading first (it disqualifies
             // bullets), then bullet. Heading content drops the `# ` prefix
@@ -2782,6 +2788,12 @@ final class PptxWriter
             . '<a:lstStyle/>'
             . $paragraphs
             . '</p:txBody>';
+    }
+
+    /** Every way of ending a line as "\n": a carriage return left in a run is one more line to whoever reads it. */
+    private static function newlines(string $text): string
+    {
+        return str_replace(["\r\n", "\r"], "\n", $text);
     }
 
     /**
@@ -2915,10 +2927,26 @@ final class PptxWriter
         $y = Emu::fromFracY((float) ($element['y'] ?? 0), $this->slideHeightEmu);
         $cx = Emu::fromFracX((float) ($element['w'] ?? 0));
         $cy = Emu::fromFracY((float) ($element['h'] ?? 0), $this->slideHeightEmu);
-        $rot = isset($element['rotation']) ? (int) round(((float) $element['rotation']) * 60000) : 0;
-        $rotAttr = $rot !== 0 ? ' rot="' . $rot . '"' : '';
 
-        return '<a:xfrm' . $rotAttr . '><a:off x="' . $x . '" y="' . $y . '"/><a:ext cx="' . $cx . '" cy="' . $cy . '"/></a:xfrm>';
+        return '<a:xfrm' . $this->rotAttr($element) . '><a:off x="' . $x . '" y="' . $y . '"/><a:ext cx="' . $cx . '" cy="' . $cy . '"/></a:xfrm>';
+    }
+
+    /**
+     * The same box as a table's or a chart's frame states it.
+     *
+     * @param  array<string, mixed>  $element
+     */
+    private function frameXfrm(array $element): string
+    {
+        return str_replace(['<a:xfrm', '</a:xfrm>'], ['<p:xfrm', '</p:xfrm>'], $this->xfrmFromFractions($element));
+    }
+
+    /** @param array<string, mixed> $element */
+    private function rotAttr(array $element): string
+    {
+        $rot = is_numeric($element['rotation'] ?? null) ? (int) round(((float) $element['rotation']) * 60000) : 0;
+
+        return $rot !== 0 ? ' rot="' . $rot . '"' : '';
     }
 
     // ─── Media staging ────────────────────────────────────────────────────
@@ -3093,7 +3121,7 @@ final class PptxWriter
     {
         $notes = (string) ($slide['notes'] ?? '');
         $paragraphs = '';
-        foreach (explode("\n", $notes) as $line) {
+        foreach (explode("\n", self::newlines($notes)) as $line) {
             $paragraphs .= '<a:p><a:r><a:rPr lang="en-US" sz="1200"/><a:t>' . Xml::text($line) . '</a:t></a:r></a:p>';
         }
 

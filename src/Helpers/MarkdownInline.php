@@ -103,12 +103,11 @@ final class MarkdownInline
                 // Heuristic: only open / close italic when surrounded by
                 // word-boundary characters.
                 $prev = $i > 0 ? $text[$i - 1] : ' ';
-                $follow = $i + 1 < $len ? $text[$i + 1] : ' ';
                 $isWordChar = fn ($ch) => preg_match('/[a-zA-Z0-9_]/', $ch) === 1;
-                if (
-                    ($it && !$isWordChar($prev) === false)  // closing inside word: still close
-                    || !$it
-                ) {
+                // Closing: after anything but a space. It used to need a letter
+                // or a digit, so `*really!*` and the end of `***both***` left
+                // their marker in the text and the slant ran on to the line's end.
+                if (!$it || $prev !== ' ') {
                     if (!$it) {
                         // Opening: require non-word before, word after.
                         if (!$isWordChar($prev) || $prev === ' ') {

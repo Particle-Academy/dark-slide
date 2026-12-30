@@ -120,16 +120,27 @@ stay as they are.
 
 | Element | Writer | Reader |
 |---|:-:|:-:|
-| text   | ✅ markdown spans + headings (`# / ## / ###`) | ✅ markdown spans reconstructed |
-| image  | ✅ data URI + local path; `fit` (fill/cover/contain/scale-down) + `crop`; opt-in HTTP fetch | ✅ as data URI |
-| shape  | ✅ (rect, rounded-rect, ellipse, triangle, line, arrow) | ✅ |
-| code   | ✅ syntax-highlighted runs (JS/TS, PHP, JSON, bash, CSS, Python, HTML) | ✅ as text |
-| table  | ✅ real `<a:tbl>` (header + striped body rows) | ✅ round-trips columns + rows |
+| text   | ✅ markdown spans + headings (`# / ## / ###`) | ✅ markdown spans, headings, bullets, spacing, box decoration |
+| image  | ✅ data URI + local path; `fit` (fill/cover/contain/scale-down) + `crop`; opt-in HTTP fetch | ✅ as data URI, with `fit`, `crop` and `alt` |
+| shape  | ✅ (rect, rounded-rect, ellipse, triangle, line, arrow) | ✅ with `radius`, stroke and label |
+| code   | ✅ syntax-highlighted runs (JS/TS, PHP, JSON, bash, CSS, Python, HTML) | ✅ as `code`; as text once somebody edited it |
+| table  | ✅ real `<a:tbl>` (header + striped body rows) | ✅ columns, rows, cell styles, borders and spans |
 | background | ✅ solid color, gradient (`linear-gradient(…)`), image | ✅ solid, gradient, image-as-data-URI |
-| chart  | ✅ native OOXML chart parts (bar / line / area / pie / scatter) from an ECharts-style `option`; graceful image / placeholder fallback | ⚠ skipped |
+| chart  | ✅ native OOXML chart parts (bar / line / area / pie / scatter) from an ECharts-style `option`; graceful image / placeholder fallback | ✅ native charts, as `option` |
 | embed  | not representable in pptx | n/a |
-| transitions | ✅ per-slide `transition` (fade / slide / zoom) + deck `defaultTransition` | ⚠ skipped |
-| animations | ✅ per-element `animation` (fade / fly-in / zoom / wipe) → `<p:timing>` build steps | ⚠ skipped |
+| transitions | ✅ per-slide `transition` (fade / slide / zoom) + deck `defaultTransition` | ✅ per slide |
+| animations | ✅ per-element `animation` (fade / fly-in / zoom / wipe) → `<p:timing>` build steps | ✅ the same four effects; any other is left out |
+
+`rotation` and `href` are written and read on every element PowerPoint can put
+them on.
+
+**What a read cannot give back**, because the file does not hold it: the ids of
+the deck and its slides, the theme's name, `theme.slideWidth`, `narration`,
+slide `metadata`, a background's `imageFit`, and an element's `z`, `locked` and
+`hidden`. `theme.defaultTransition` comes back on each slide, `html` text as
+markdown, and a `kpiBand` or `metadataGrid` as the table it became. The whole
+list, with the reason for each, is `notRecoverable` in
+`tests/fixtures/round-trip-cases.json`.
 
 ### Reading is deterministic
 

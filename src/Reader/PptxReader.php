@@ -7,6 +7,7 @@ namespace DarkSlide\Reader;
 use DarkSlide\Archive\OfficeTemplate;
 use DarkSlide\Archive\PartXml;
 use DarkSlide\Archive\SourceArchive;
+use DarkSlide\Helpers\DesignUnits;
 use DarkSlide\Helpers\Emu;
 use DarkSlide\Helpers\ImageFit;
 use HashContext;
@@ -22,8 +23,8 @@ use SimpleXMLElement;
  * preserves gradient + solid backgrounds; reconstructs **bold** /
  * *italic* / `code` markdown spans from drawingML runs; emits embedded
  * image bytes as data URIs. Ignores parts of the PPTX surface we can't
- * represent in the Deck schema (animations, complex masters, embedded
- * fonts, etc.).
+ * represent in the Deck schema (complex masters, connectors, effects and
+ * animations the deck has no word for, etc.).
  *
  * Agent-emitted decks from DarkSlide round-trip with high fidelity;
  * hand-authored PowerPoint files may drop styling we don't model.
@@ -54,7 +55,7 @@ use SimpleXMLElement;
  */
 final class PptxReader
 {
-    private const NS_A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+    private const NS_A = Drawing::NS_A;
     private const NS_P = 'http://schemas.openxmlformats.org/presentationml/2006/main';
     private const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
@@ -64,6 +65,28 @@ final class PptxReader
 
     /** Holds an element's id in the file until its slide has been read; never returned. */
     private const SHAPE_ID = '#shape';
+
+    /** The names the writer gives its layouts, with the type it gives each. */
+    private const LAYOUTS = [
+        'Title' => ['title', 'title'], 'Title Content' => ['title-content', 'obj'], 'Two Column' => ['two-column', 'twoObj'],
+        'Section Divider' => ['section-divider', 'secHead'], 'Image Text' => ['image-text', 'picTx'],
+        'Text Image' => ['text-image', 'picTx'], 'Quote' => ['quote', 'obj'],
+    ];
+
+    /** What a link may point at. The file is untrusted, and a deck's `href` ends up in a page. */
+    private const LINK_SCHEMES = ['http', 'https', 'mailto', 'tel'];
+
+    private const MAX_LINK = 8192;
+
+    /** Characters of code one read() will highlight again to check that it is code. */
+    private const CODE_BUDGET = 500000;
+
+    /** Chart points one read() will make up for a count the file claims but does not fill. */
+    private const BLANK_POINTS = 100000;
+
+    private int $codeBudget = self::CODE_BUDGET;
+
+    private int $blankPoints = self::BLANK_POINTS;
 
     /** Groups inside groups past this depth are passed over. */
     private const MAX_GROUP_DEPTH = 32;
@@ -75,7 +98,7 @@ final class PptxReader
      */
     private array $groups = [];
 
-    /** Current slide's relationships, keyed by rId -> ['type' => ..., 'target' => ...]. */
+    /** Current slide's relationships, keyed by rId -> ['type', 'target' in the package, 'raw' target as written, 'external']. */
     private array $currentSlideRels = [];
 
     /**
@@ -135,6 +158,8 @@ final class PptxReader
         // instance may be handed a second file.
         $this->slideNumber = 0;
         $this->slideFallbackIds = 0;
+        $this->codeBudget = self::CODE_BUDGET;
+        $this->blankPoints = self::BLANK_POINTS;
 
         try {
             $this->currentZip = $zip;
@@ -180,7 +205,7 @@ final class PptxReader
             // over the content, so it cannot exist before the content does.
             // Declared first so the returned key order is unchanged.
             'id' => '',
-            'title' => $this->readCoreTitle($zip) ?? 'Imported',
+            'title' => $this->readCoreText($zip, 'title') ?? 'Imported',
             'theme' => ['name' => 'imported'],
             'slides' => [],
         ];
@@ -215,13 +240,23 @@ final class PptxReader
             $this->slideFallbackIds = 0;
 
             $slide = $this->parseSlide($slideXml, 'imported-slide-' . ($i + 1), $notes);
+            $slide['layout'] = $this->layoutName($zip);
             $deck['slides'][] = $slide;
         }
 
-        // Only when the file embeds any, so every other read is unchanged.
+        // Each only when the file has it. "Dark Slide" is what the writer says
+        // when a deck names no author.
+        $metadata = [];
+        $author = $this->readCoreText($zip, 'creator');
+        if ($author !== null && $author !== '' && $author !== 'Dark Slide') {
+            $metadata['author'] = $author;
+        }
         $embeddedFonts = $this->readEmbeddedFonts($zip);
         if ($embeddedFonts !== []) {
-            $deck['metadata'] = ['embeddedFonts' => $embeddedFonts];
+            $metadata['embeddedFonts'] = $embeddedFonts;
+        }
+        if ($metadata !== []) {
+            $deck['metadata'] = $metadata;
         }
 
         return $deck;
@@ -231,7 +266,7 @@ final class PptxReader
      * Parse a slide's `_rels/slideN.xml.rels` into a flat map keyed by rId.
      * Targets are normalized to absolute paths in the zip ("ppt/media/imageN.png").
      *
-     * @return array<string, array{type: string, target: string}>
+     * @return array<string, array{type: string, target: string, raw: string, external: bool}>
      */
     private function parseSlideRels(string $relsXml, string $slideTargetRelative): array
     {
@@ -258,7 +293,7 @@ final class PptxReader
             $type = (string) $r['Type'];
             $target = (string) $r['Target'];
             $resolved = $this->resolveRelTarget($slideDirAbs, $target);
-            $rels[$id] = ['type' => $type, 'target' => $resolved];
+            $rels[$id] = ['type' => $type, 'target' => $resolved, 'raw' => $target, 'external' => (string) $r['TargetMode'] === 'External'];
         }
 
         return $rels;
@@ -393,63 +428,56 @@ final class PptxReader
     }
 
     /**
-     * Design pixels (on the 1920 canvas the reader reports) from hundredths of
-     * a point, to 2 decimals; an int when whole, so 88 reads as 88, not 88.0.
+     * The layout a slide was written with: one of ours, by the name and the type
+     * the writer gave it. Any other is `blank`, because a layout of another
+     * program places things, and ours do not.
      */
-    private static function pxFromHundredths(int $hundredths): int|float
+    private function layoutName(SourceArchive $zip): string
     {
-        return self::wholeOrFloat(round($hundredths * 2 / 75, 2));
-    }
+        foreach ($this->currentSlideRels as $rel) {
+            if (! str_ends_with($rel['type'], '/slideLayout')) {
+                continue;
+            }
+            $xml = $this->part($zip, $rel['target']);
+            $sx = $xml === false ? false : PartXml::simple($xml);
+            if ($sx === false) {
+                break;
+            }
+            $sx->registerXPathNamespace('p', self::NS_P);
+            [$name, $type] = self::LAYOUTS[(string) ($sx->xpath('p:cSld')[0]['name'] ?? '')] ?? ['blank', ''];
 
-    /** Design pixels from EMU (12700 per point), to 2 decimals. */
-    private static function pxFromEmu(int $emu): int|float
-    {
-        return self::wholeOrFloat(round($emu * 8 / 38100, 2));
-    }
+            return $type === (string) $sx['type'] ? $name : 'blank';
+        }
 
-    private static function wholeOrFloat(float $v): int|float
-    {
-        return $v === floor($v) ? (int) $v : $v;
+        return 'blank';
     }
 
     /**
-     * A `<a:solidFill>` as the deck writes colours: `#RRGGBB`, or
-     * `rgba(r,g,b,a)` when it carries an alpha below opaque. The alpha is
-     * formatted from the integer (thousandths of a percent), never through a
-     * float, so the three engines print the same digits.
+     * Where a whole element links to, or null. Only a target outside the file,
+     * only http, https, mailto, tel or an address without a scheme, and never one
+     * with a control character in it, which a browser drops before it looks at
+     * the scheme. A jump inside the deck has no field to go in.
+     *
+     * (A refused link would go on a future list of what a read left out.)
      */
-    private function solidFillColor(SimpleXMLElement $solidFill): ?string
+    private function link(SimpleXMLElement $node): ?string
     {
-        $solidFill->registerXPathNamespace('a', self::NS_A);
-        $clr = $solidFill->xpath('a:srgbClr')[0] ?? null;
-        if ($clr === null) {
+        $node->registerXPathNamespace('p', self::NS_P);
+        $click = Drawing::child($node->xpath('.//p:cNvPr')[0] ?? null, 'hlinkClick');
+        $rel = $click === null ? null : ($this->currentSlideRels[(string) ($click->attributes(self::NS_R)['id'] ?? '')] ?? null);
+        if ($rel === null || ! $rel['external'] || ! str_ends_with($rel['type'], '/hyperlink')) {
             return null;
         }
-        $hex = strtoupper((string) $clr['val']);
-        if (preg_match('/^[0-9A-F]{6}$/', $hex) !== 1) {
+        $href = $rel['raw'];
+        if ($href === '' || strlen($href) > self::MAX_LINK || preg_match('/^ |[\x00-\x1F\x7F]/', $href) === 1) {
             return null;
         }
-        $clr->registerXPathNamespace('a', self::NS_A);
-        $alphaNode = $clr->xpath('a:alpha')[0] ?? null;
-        $alpha = $alphaNode !== null && ctype_digit((string) $alphaNode['val']) ? (int) $alphaNode['val'] : 100000;
-        if ($alpha >= 100000) {
-            return '#'.$hex;
-        }
-        $fraction = rtrim(str_pad((string) $alpha, 5, '0', STR_PAD_LEFT), '0');
-
-        return sprintf('rgba(%d,%d,%d,%s)', hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)), $fraction === '' ? '0' : '0.'.$fraction);
-    }
-
-    /** The first direct child of $parent with this a: local name. */
-    private function aChild(SimpleXMLElement $parent, string $name): ?SimpleXMLElement
-    {
-        foreach ($parent->children(self::NS_A) as $child) {
-            if ($child->getName() === $name) {
-                return $child;
-            }
+        // What stands before the first colon is a scheme unless a path began.
+        if (preg_match('/^([^:\/?#]*):/', $href, $m) === 1 && ! in_array(strtolower($m[1]), self::LINK_SCHEMES, true)) {
+            return null;
         }
 
-        return null;
+        return $href;
     }
 
     /**
@@ -459,108 +487,32 @@ final class PptxReader
      *
      * @return array<string, mixed>
      */
-    private function shapePaint(SimpleXMLElement $sp): array
+    private function shapePaint(?SimpleXMLElement $spPr): array
     {
-        $spPr = null;
-        foreach ($sp->children(self::NS_P) as $child) {
-            if ($child->getName() === 'spPr') {
-                $spPr = $child;
-            }
-        }
-        if ($spPr === null) {
-            return [];
-        }
-
         $out = [];
-        if ($this->aChild($spPr, 'noFill') !== null) {
+        if (Drawing::child($spPr, 'noFill') !== null) {
             $out['fill'] = 'transparent';
-        } elseif (($solid = $this->aChild($spPr, 'solidFill')) !== null && ($color = $this->solidFillColor($solid)) !== null) {
+        } elseif (($color = Drawing::color(Drawing::child($spPr, 'solidFill'))) !== null) {
             $out['fill'] = $color;
         }
 
-        $ln = $this->aChild($spPr, 'ln');
+        $ln = Drawing::child($spPr, 'ln');
         if ($ln !== null) {
-            if ($this->aChild($ln, 'noFill') !== null) {
+            if (Drawing::child($ln, 'noFill') !== null) {
                 $out['stroke'] = 'transparent';
-            } elseif (($solid = $this->aChild($ln, 'solidFill')) !== null && ($color = $this->solidFillColor($solid)) !== null) {
+            } elseif (($color = Drawing::color(Drawing::child($ln, 'solidFill'))) !== null) {
                 $out['stroke'] = $color;
-                // attributes(), not $ln['w']: an element reached through
-                // children(NS_A) looks its attributes up in that namespace.
-                $w = (string) ($ln->attributes()['w'] ?? '');
-                if (ctype_digit($w)) {
-                    $out['strokeWidth'] = self::pxFromEmu((int) $w);
+                $w = Drawing::number($ln, 'w');
+                if ($w !== null) {
+                    $out['strokeWidth'] = Pixels::fromEmu($w);
                 }
-                if ($this->aChild($ln, 'prstDash') !== null) {
+                if (! in_array(Drawing::attr(Drawing::child($ln, 'prstDash'), 'val'), ['', 'solid'], true)) {
                     $out['dashed'] = true;
                 }
             }
         }
 
         return $out;
-    }
-
-    /**
-     * A text body's element-level style: what every run shares, plus the first
-     * paragraph's alignment and the box's vertical anchor. Code runs (the mono
-     * face) are not the element's style and are skipped.
-     *
-     * Bold and italic count only when EVERY text run has them; then they are
-     * the element's style and the markdown carries no markers for them.
-     *
-     * @return array<string, mixed>
-     */
-    private function textStyle(SimpleXMLElement $tBody, array $runs): array
-    {
-        $style = [];
-        $first = null;
-        foreach ($runs as $run) {
-            if ($run['text'] !== '' && ! $run['code']) {
-                $first = $run;
-                break;
-            }
-        }
-        if ($first !== null && $first['sz'] !== null) {
-            $style['fontSize'] = self::pxFromHundredths($first['sz']);
-        }
-        $text = array_values(array_filter($runs, static fn (array $r): bool => $r['text'] !== ''));
-        if ($text !== [] && array_reduce($text, static fn (bool $all, array $r): bool => $all && $r['b'], true)) {
-            $style['weight'] = 700;
-        }
-        if ($text !== [] && array_reduce($text, static fn (bool $all, array $r): bool => $all && $r['i'], true)) {
-            $style['italic'] = true;
-        }
-        if ($text !== [] && array_reduce($text, static fn (bool $all, array $r): bool => $all && $r['u'], true)) {
-            $style['underline'] = true;
-        }
-        if ($first !== null && $first['color'] !== null) {
-            $style['color'] = $first['color'];
-        }
-        if ($first !== null && $first['font'] !== null) {
-            $style['fontFamily'] = $first['font'];
-        }
-
-        $tBody->registerXPathNamespace('a', self::NS_A);
-        $algn = (string) (($tBody->xpath('a:p[1]/a:pPr')[0] ?? null)['algn'] ?? '');
-        $align = match ($algn) {
-            'ctr' => 'center',
-            'r' => 'right',
-            'just' => 'justify',
-            default => null,
-        };
-        if ($align !== null) {
-            $style['align'] = $align;
-        }
-        $anchor = (string) (($tBody->xpath('a:bodyPr')[0] ?? null)['anchor'] ?? '');
-        $vertical = match ($anchor) {
-            'ctr' => 'middle',
-            'b' => 'bottom',
-            default => null,
-        };
-        if ($vertical !== null) {
-            $style['verticalAlign'] = $vertical;
-        }
-
-        return $style;
     }
 
     private function readSlideSize(SourceArchive $zip): void
@@ -622,7 +574,8 @@ final class PptxReader
         return $fonts;
     }
 
-    private function readCoreTitle(SourceArchive $zip): ?string
+    /** A Dublin Core property of the package, or null when it is not stated. */
+    private function readCoreText(SourceArchive $zip, string $name): ?string
     {
         $xml = $this->part($zip, 'docProps/core.xml');
         if ($xml === false) {
@@ -633,7 +586,7 @@ final class PptxReader
             return null;
         }
         $sx->registerXPathNamespace('dc', 'http://purl.org/dc/elements/1.1/');
-        $hits = $sx->xpath('//dc:title');
+        $hits = $sx->xpath('//dc:' . $name);
         if (!empty($hits)) {
             return (string) $hits[0];
         }
@@ -771,6 +724,10 @@ final class PptxReader
                     };
                     if ($element !== null) {
                         $node->registerXPathNamespace('p', self::NS_P);
+                        $href = $this->link($node);
+                        if ($href !== null) {
+                            $element['href'] = $href;
+                        }
                         $element[self::SHAPE_ID] = (string) ($node->xpath('.//p:cNvPr')[0]['id'] ?? '');
                         $elements[] = $element;
                     }
@@ -827,9 +784,9 @@ final class PptxReader
     }
 
     /** An `<a:xfrm>`'s rotation in 60000ths of a degree; 0 when absent or not an angle. */
-    private static function angle(?SimpleXMLElement $xfrm): int
+    private static function angle(?SimpleXMLElement $xfrm, string $name = 'rot'): int
     {
-        $rot = (string) ($xfrm['rot'] ?? '');
+        $rot = (string) ($xfrm[$name] ?? '');
 
         return preg_match('/^-?[0-9]{1,9}$/D', $rot) === 1 ? (int) $rot : 0;
     }
@@ -858,7 +815,7 @@ final class PptxReader
 
     /**
      * @param  array{x: int, y: int, cx: int, cy: int, rot: int}  $box
-     * @return array{x: float, y: float, w: float, h: float}
+     * @return array{x: float, y: float, w: float, h: float, rotation?: int|float}
      */
     private function geometry(array $box): array
     {
@@ -867,6 +824,7 @@ final class PptxReader
             'y' => $this->fracY($box['y']),
             'w' => $this->fracX($box['cx']),
             'h' => $this->fracY($box['cy']),
+            ...($box['rot'] !== 0 ? ['rotation' => Pixels::simplest($box['rot'], 60000.0, 5, static fn (float $deg): int => (int) round($deg * 60000), $box['rot'])] : []),
         ];
     }
 
@@ -892,12 +850,9 @@ final class PptxReader
         $bgPr->registerXPathNamespace('a', self::NS_A);
 
         // Solid fill
-        $solid = $bgPr->xpath('.//a:solidFill/a:srgbClr');
-        if (!empty($solid)) {
-            $hex = (string) $solid[0]['val'];
-            if ($hex !== '') {
-                return ['color' => '#' . $hex];
-            }
+        $color = Drawing::color(Drawing::child($bgPr, 'solidFill'));
+        if ($color !== null) {
+            return ['color' => $color];
         }
 
         // Gradient fill
@@ -940,8 +895,6 @@ final class PptxReader
 
         $stopStrings = [];
         foreach ($stops as $stop) {
-            $pos = (int) $stop['pos']; // 0..100000
-            $pct = round($pos / 1000, 1);
             $color = $stop->xpath('.//a:srgbClr');
             if (empty($color)) {
                 continue;
@@ -950,21 +903,30 @@ final class PptxReader
             if ($hex === '') {
                 continue;
             }
-            $stopStrings[] = '#' . strtolower($hex) . ' ' . (string) $pct . '%';
+            $stopStrings[] = '#' . strtolower($hex) . ' ' . self::thousandths((int) $stop['pos']) . '%';
         }
         if (empty($stopStrings)) {
             return null;
         }
 
         $lin = $grad->xpath('.//a:lin');
-        $angle = 180; // CSS default — top to bottom
+        $angle = '180'; // CSS default — top to bottom
         if (!empty($lin)) {
-            $pptxAng = (int) $lin[0]['ang']; // 60000ths from east
-            $deg = ($pptxAng / 60000) + 90;
-            $angle = (int) round((($deg % 360) + 360) % 360);
+            // 60000ths from east; a quarter turn makes it from north.
+            $ang = ((self::angle($lin[0], 'ang') + 5400000) % 21600000 + 21600000) % 21600000;
+            $angle = self::thousandths(intdiv($ang + 30, 60));
         }
 
         return 'linear-gradient(' . $angle . 'deg, ' . implode(', ', $stopStrings) . ')';
+    }
+
+    /** 12500 as "12.5": printed from the integer, so the three engines print the same digits. */
+    private static function thousandths(int $value): string
+    {
+        $value = max(0, $value);
+        $fraction = rtrim(str_pad((string) ($value % 1000), 3, '0', STR_PAD_LEFT), '0');
+
+        return intdiv($value, 1000) . ($fraction === '' ? '' : '.' . $fraction);
     }
 
     /**
@@ -1160,53 +1122,20 @@ final class PptxReader
             ...$this->geometry($box),
         ];
 
-        // Text body present?
-        $tBody = $sp->xpath('.//p:txBody')[0] ?? null;
-        $paragraphMarkdown = [];
-        $anyDecoration = false;
-        $paragraphs = [];
-        if ($tBody !== null) {
-            $tBody->registerXPathNamespace('a', self::NS_A);
-            foreach ($tBody->xpath('.//a:p') ?: [] as $p) {
-                $paragraphs[] = $this->paragraphRuns($p);
-            }
-        }
-        // Bold / italic shared by EVERY text run of the element are its style
-        // (style.weight / style.italic), so they carry no markers. Decided over
-        // the element rather than per paragraph: a bold paragraph inside an
-        // otherwise plain box used to come back with no bold at all.
-        $allRuns = array_merge([], ...array_column($paragraphs, 1));
-        $textRuns = array_filter($allRuns, static fn (array $r): bool => $r['text'] !== '');
-        $allBold = $textRuns !== [] && array_reduce($textRuns, static fn (bool $all, array $r): bool => $all && $r['b'], true);
-        $allItalic = $textRuns !== [] && array_reduce($textRuns, static fn (bool $all, array $r): bool => $all && $r['i'], true);
-        foreach ($paragraphs as [$isBullet, $runs]) {
-            [$md, $decorated] = $this->runsToMarkdown($isBullet, $runs, $allBold, $allItalic);
-            $paragraphMarkdown[] = $md;
-            $anyDecoration = $anyDecoration || $decorated;
+        $spPr = $sp->xpath('p:spPr')[0] ?? null;
+        $body = $sp->xpath('p:txBody')[0] ?? null;
+        $isTextBox = in_array((string) ($sp->xpath('p:nvSpPr/p:cNvSpPr')[0]['txBox'] ?? ''), ['1', 'true'], true);
+        // The box as the writer will write it, on its 10 inch slide: a corner
+        // radius and an accent bar are shares of these.
+        $width = Emu::fromFracX($base['w']);
+        $height = Emu::fromFracY($base['h'], $this->writtenHeight());
+
+        $code = $isTextBox ? CodeBlock::read($sp, $spPr, $body, $this->monoTypeface, $this->codeBudget) : null;
+        if ($code !== null) {
+            return $base + ['type' => 'code'] + $code;
         }
 
-        // Preset geometry?
-        $prst = $sp->xpath('.//a:prstGeom')[0]['prst'] ?? null;
-        $prst = $prst !== null ? (string) $prst : null;
-
-        // Heuristic: if there's any text content, treat as text element.
-        $hasText = !empty(array_filter($paragraphMarkdown, fn ($t) => $t !== ''));
-        if ($hasText) {
-            $element = $base + [
-                'type' => 'text',
-                'content' => implode("\n", $paragraphMarkdown),
-                'format' => $anyDecoration ? 'markdown' : 'plain',
-            ];
-            $style = $this->textStyle($tBody, $allRuns);
-            if ($style !== []) {
-                $element['style'] = $style;
-            }
-
-            return $element;
-        }
-
-        // Otherwise, if the shape has a known preset, emit a shape element.
-        $shapeKind = match ($prst) {
+        $shapeKind = match (Drawing::attr(Drawing::child($spPr, 'prstGeom'), 'prst')) {
             'rect' => 'rect',
             'roundRect' => 'rounded-rect',
             'ellipse' => 'ellipse',
@@ -1215,11 +1144,36 @@ final class PptxReader
             'rightArrow' => 'arrow',
             default => null,
         };
-        if ($shapeKind !== null) {
-            return $base + ['type' => 'shape', 'shape' => $shapeKind] + $this->shapePaint($sp);
+        $paint = $this->shapePaint($spPr);
+        $radius = TextBox::radius($spPr, $width, $height);
+        $shape = $shapeKind === null ? null : ['type' => 'shape', 'shape' => $shapeKind] + $paint + ($radius !== null ? ['radius' => $radius] : []);
+
+        $text = (new TextBody($this->monoTypeface))->read($body);
+        if ($text === null || ($text['empty'] && ! $isTextBox)) {
+            return $shape === null ? null : $base + $shape;
+        }
+        $words = ['content' => $text['content'], 'format' => $text['format']];
+
+        // A shape with a label, when the file states all of the shape: that it is
+        // not a text box, its outline and its paint. One that takes its paint from
+        // the theme, or has none, or fills a placeholder, reads as its words.
+        if ($shape !== null && ! $isTextBox && isset($paint['fill'], $paint['stroke']) && [$paint['fill'], $paint['stroke']] !== ['transparent', 'transparent']
+            && ($sp->xpath('p:style') ?: []) === [] && ($sp->xpath('p:nvSpPr/p:nvPr/p:ph') ?: []) === []) {
+            // A label is centred unless it says otherwise, so it always says.
+            $padding = TextBox::padding(Drawing::child($body, 'bodyPr'));
+
+            return $base + $shape + $words + ['style' => $text['style'] + ['align' => 'left', 'verticalAlign' => 'top'] + ($padding !== null ? ['padding' => $padding] : [])];
         }
 
-        return null;
+        $style = $text['style'] + TextBox::style($spPr, Drawing::child($body, 'bodyPr'), $width, $height);
+
+        return $base + ['type' => 'text'] + $words + ($style !== [] ? ['style' => $style] : []);
+    }
+
+    /** The height the writer gives a slide of this one's proportions. */
+    private function writtenHeight(): int
+    {
+        return DesignUnits::slideHeightEmu(['aspectRatio' => $this->slideWidthEmu / $this->slideHeightEmu]);
     }
 
     /**
@@ -1307,9 +1261,8 @@ final class PptxReader
     }
 
     /**
-     * Parse a `<p:graphicFrame>` — currently only tables are recognized
-     * (drawingML table parts use the `.../drawingml/2006/table` graphicData
-     * uri). Anything else returns null so the element is silently dropped.
+     * Parse a `<p:graphicFrame>`: a table, or a native chart. Anything else is
+     * null, and left out.
      *
      * @return array<string, mixed>|null
      */
@@ -1327,129 +1280,13 @@ final class PptxReader
         if ($tbl === null) {
             return $this->parseChartFrame($gf, $box);
         }
-        $tbl->registerXPathNamespace('a', self::NS_A);
+        $table = TableReader::read($tbl);
 
-        $rows = $tbl->xpath('.//a:tr') ?: [];
-        if (empty($rows)) {
-            return null;
-        }
-
-        // Whether row 0 is a header is DECLARED, not assumed. `a:tblPr/@firstRow`
-        // is the only thing that says so, and header-less tables are ordinary
-        // now — every metadataGrid and kpiBand is one. Assuming a header
-        // promoted a row of DATA to column labels and dropped it from the rows,
-        // silently losing content on the way back in.
-        $tblPr = $tbl->xpath('a:tblPr')[0] ?? null;
-        $hasHeader = $tblPr !== null && (string) ($tblPr['firstRow'] ?? '0') === '1';
-
-        // Column widths come from the grid, as fractions of the table, so a
-        // table written with unequal columns reads back with them.
-        $gridCols = $tbl->xpath('a:tblGrid/a:gridCol') ?: [];
-        $gridWidths = array_map(fn ($c) => (int) $c['w'], $gridCols);
-        $gridTotal = array_sum($gridWidths);
-
-        $firstCells = $rows[0]->xpath('.//a:tc') ?: [];
-        $columnCount = max(count($firstCells), count($gridWidths));
-
-        $columns = [];
-        for ($i = 0; $i < $columnCount; $i++) {
-            $column = [
-                'key' => 'col' . ($i + 1),
-                'label' => $hasHeader && isset($firstCells[$i]) ? $this->cellText($firstCells[$i]) : '',
-            ];
-            if ($gridTotal > 0 && isset($gridWidths[$i])) {
-                $column['width'] = $gridWidths[$i] / $gridTotal;
-            }
-            $columns[] = $column;
-        }
-
-        // Styling, read as the cell model that writes it (Table\TableResolver):
-        // what every body cell shares becomes the table's `style`, the header
-        // row's look becomes `style.header`, the band on every second body row
-        // becomes `style.stripe`, and a cell carries only what it does
-        // differently from all of that.
-        $bodyStart = $hasHeader ? 1 : 0;
-        $bodyStyles = [];
-        $oddFills = [];
-        for ($r = $bodyStart; $r < count($rows); $r++) {
-            foreach ($rows[$r]->xpath('.//a:tc') ?: [] as $tc) {
-                $look = $this->cellStyle($tc);
-                $bodyStyles[] = $look;
-                if (($r - $bodyStart) % 2 === 1) {
-                    $oddFills[] = $look['fill'];
-                }
-            }
-        }
-        $tableColor = self::modal(array_column($bodyStyles, 'color'));
-        $tableSize = self::modal(array_column($bodyStyles, 'fontSize'));
-        $stripeFill = self::modal($oddFills);
-        $style = ['stripe' => $stripeFill === null ? false : ['fill' => $stripeFill]];
-        if ($tableColor !== null) {
-            $style['color'] = $tableColor;
-        }
-        if ($tableSize !== null) {
-            $style['fontSize'] = $tableSize;
-        }
-        if ($hasHeader && isset($firstCells[0])) {
-            $head = $this->cellStyle($firstCells[0]);
-            $header = ['fill' => $head['fill'] ?? 'none', 'bold' => $head['bold']];
-            if ($head['color'] !== null) {
-                $header['color'] = $head['color'];
-            }
-            if ($head['fontSize'] !== null && $head['fontSize'] !== $tableSize) {
-                $header['fontSize'] = $head['fontSize'];
-            }
-            $style['header'] = $header;
-        } else {
-            $style['header'] = false;
-        }
-
-        // Body rows
-        $bodyRows = [];
-        for ($r = $bodyStart; $r < count($rows); $r++) {
-            $rowCells = $rows[$r]->xpath('.//a:tc') ?: [];
-            $band = ($r - $bodyStart) % 2 === 1 ? $stripeFill : null;
-            $rowData = [];
-            foreach ($columns as $i => $col) {
-                $cell = $rowCells[$i] ?? null;
-                if ($cell === null) {
-                    continue;
-                }
-                $s = $this->cellStyle($cell);
-                $own = [];
-                if ($s['fill'] !== $band) {
-                    // A cell with no fill on a banded row has to say so.
-                    $own['fill'] = $s['fill'] ?? 'none';
-                }
-                if ($s['color'] !== null && $s['color'] !== $tableColor) {
-                    $own['color'] = $s['color'];
-                }
-                foreach (['bold', 'italic'] as $flag) {
-                    if ($s[$flag]) {
-                        $own[$flag] = true;
-                    }
-                }
-                if ($s['fontSize'] !== null && $s['fontSize'] !== $tableSize) {
-                    $own['fontSize'] = $s['fontSize'];
-                }
-                if ($s['align'] !== null) {
-                    $own['align'] = $s['align'];
-                }
-                if ($s['fontFamily'] !== null) {
-                    $own['fontFamily'] = $s['fontFamily'];
-                }
-                $rowData[$col['key']] = $own === [] ? $s['text'] : ['text' => $s['text']] + $own;
-            }
-            $bodyRows[] = $rowData;
-        }
-
-        return [
+        return $table === null ? null : [
             'id' => (string) ($gf->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId('imported-table-')),
             'type' => 'table',
             ...$this->geometry($box),
-            'columns' => $columns,
-            'rows' => $bodyRows,
-            'style' => $style,
+            ...$table,
         ];
     }
 
@@ -1503,6 +1340,7 @@ final class PptxReader
 
         $categories = [];
         $series = [];
+        $palette = [];
         foreach ($plot->children(self::NS_C) as $ser) {
             if ($ser->getName() !== 'ser') {
                 continue;
@@ -1518,13 +1356,19 @@ final class PptxReader
                 $one['name'] = (string) $name;
             }
             $colorPath = match ($tag) {
-                'lineChart' => 'c:spPr/a:ln/a:solidFill/a:srgbClr',
-                'pieChart', 'scatterChart' => null,
+                'lineChart', 'areaChart' => 'c:spPr/a:ln/a:solidFill/a:srgbClr | c:spPr/a:solidFill/a:srgbClr',
+                'pieChart' => null,
+                'scatterChart' => 'c:marker/c:spPr/a:solidFill/a:srgbClr',
                 default => 'c:spPr/a:solidFill/a:srgbClr',
             };
             $colorNode = $colorPath === null ? null : ($ser->xpath($colorPath)[0] ?? null);
             if ($colorNode !== null && preg_match('/^[0-9A-F]{6}$/', strtoupper((string) $colorNode['val'])) === 1) {
-                $one['itemStyle'] = ['color' => '#'.strtoupper((string) $colorNode['val'])];
+                // A scatter's colours are the option's palette, not the series'.
+                if ($type === 'scatter') {
+                    $palette[] = '#'.strtoupper((string) $colorNode['val']);
+                } else {
+                    $one['itemStyle'] = ['color' => '#'.strtoupper((string) $colorNode['val'])];
+                }
             }
             if ($tag === 'areaChart') {
                 $one['areaStyle'] = [];
@@ -1593,6 +1437,9 @@ final class PptxReader
             $option['yAxis'] = ['type' => 'value'];
         }
         $option['series'] = $series;
+        if ($palette !== [] && count($palette) === count($series)) {
+            $option['color'] = $palette;
+        }
 
         return [
             'id' => (string) ($gf->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId('imported-chart-')),
@@ -1604,7 +1451,8 @@ final class PptxReader
 
     /**
      * A series' cached points under `$host` (c:cat, c:val, c:xVal, c:yVal), in
-     * index order, as strings; an index with no point is ''.
+     * index order, as strings; an index with no point is ''. The count is the
+     * file's own claim, so only so many are filled in on its word.
      *
      * @return list<string>
      */
@@ -1612,8 +1460,11 @@ final class PptxReader
     {
         $ser->registerXPathNamespace('c', self::NS_C);
         $count = (int) (($ser->xpath($host.'//c:ptCount')[0] ?? null)['val'] ?? 0);
-        $out = array_fill(0, max(0, $count), '');
-        foreach ($ser->xpath($host.'//c:pt') ?: [] as $pt) {
+        $points = $ser->xpath($host.'//c:pt') ?: [];
+        $count = max(0, min($count, count($points) + $this->blankPoints));
+        $this->blankPoints -= max(0, $count - count($points));
+        $out = array_fill(0, $count, '');
+        foreach ($points as $pt) {
             $pt->registerXPathNamespace('c', self::NS_C);
             $idx = (int) $pt['idx'];
             if ($idx >= 0 && $idx < $count) {
@@ -1622,256 +1473,5 @@ final class PptxReader
         }
 
         return $out;
-    }
-
-    /**
-     * One table cell's text and look: its fill (tcPr's own solidFill, never a
-     * border's; null for noFill), and the first run's colour, weight, slant,
-     * size (design px) and face, with the paragraph's alignment (null = left).
-     *
-     * @return array{text: string, fill: ?string, color: ?string, bold: bool, italic: bool, fontSize: int|float|null, align: ?string, fontFamily: ?string}
-     */
-    private function cellStyle(SimpleXMLElement $tc): array
-    {
-        $tc->registerXPathNamespace('a', self::NS_A);
-        $fill = null;
-        $tcPr = $tc->xpath('a:tcPr')[0] ?? null;
-        if ($tcPr !== null) {
-            $solid = $this->aChild($tcPr, 'solidFill');
-            $fill = $solid !== null ? $this->solidFillColor($solid) : null;
-        }
-        $rPr = $tc->xpath('.//a:r/a:rPr')[0] ?? $tc->xpath('.//a:endParaRPr')[0] ?? null;
-        $color = null;
-        $sz = null;
-        $font = null;
-        $bold = false;
-        $italic = false;
-        if ($rPr !== null) {
-            $rPr->registerXPathNamespace('a', self::NS_A);
-            $solid = $this->aChild($rPr, 'solidFill');
-            $color = $solid !== null ? $this->solidFillColor($solid) : null;
-            $bold = (string) ($rPr['b'] ?? '0') === '1';
-            $italic = (string) ($rPr['i'] ?? '0') === '1';
-            $sz = ctype_digit((string) ($rPr['sz'] ?? '')) ? self::pxFromHundredths((int) $rPr['sz']) : null;
-            $latin = $rPr->xpath('a:latin')[0] ?? null;
-            $face = $latin === null ? '' : (string) $latin['typeface'];
-            $font = $face !== '' ? $face : null;
-        }
-        $algn = (string) (($tc->xpath('.//a:p/a:pPr')[0] ?? null)['algn'] ?? '');
-
-        return [
-            'text' => $this->cellText($tc),
-            'fill' => $fill,
-            'color' => $color,
-            'bold' => $bold,
-            'italic' => $italic,
-            'fontSize' => $sz,
-            'align' => match ($algn) {
-                'ctr' => 'center',
-                'r' => 'right',
-                'just' => 'justify',
-                default => null,
-            },
-            'fontFamily' => $font,
-        ];
-    }
-
-    /**
-     * The most common non-null value; a tie goes to the one seen first, so
-     * the three engines pick the same.
-     *
-     * @param  list<mixed>  $values
-     */
-    private static function modal(array $values): mixed
-    {
-        $best = null;
-        $bestCount = 0;
-        $seen = [];
-        foreach ($values as $v) {
-            if ($v === null) {
-                continue;
-            }
-            $key = is_string($v) ? 's:'.$v : 'n:'.$v;
-            $seen[$key] = ($seen[$key] ?? 0) + 1;
-            if ($seen[$key] > $bestCount) {
-                $best = $v;
-                $bestCount = $seen[$key];
-            }
-        }
-
-        return $best;
-    }
-
-    private function cellText(SimpleXMLElement $cell): string
-    {
-        $cell->registerXPathNamespace('a', self::NS_A);
-        $segments = [];
-        foreach ($cell->xpath('.//a:t') ?: [] as $t) {
-            $segments[] = (string) $t;
-        }
-
-        return implode('', $segments);
-    }
-
-    /**
-     * A drawingML `<a:p>`'s bullet flag and runs, each with what the reader
-     * needs for markdown (text, b, i, code) and for the element's style
-     * (u, sz, color, font). `[isBullet, runs]`.
-     *
-     * @return array{0: bool, 1: list<array<string, mixed>>}
-     */
-    private function paragraphRuns(SimpleXMLElement $p): array
-    {
-        $p->registerXPathNamespace('a', self::NS_A);
-
-        $isBullet = !empty($p->xpath('.//a:pPr/a:buChar'));
-
-        $parsed = [];
-        foreach ($p->xpath('.//a:r') ?: [] as $r) {
-            $r->registerXPathNamespace('a', self::NS_A);
-            $rPr = $r->xpath('a:rPr')[0] ?? null;
-            $tNode = $r->xpath('a:t')[0] ?? null;
-            $text = $tNode !== null ? (string) $tNode : '';
-            $b = false;
-            $i = false;
-            $u = false;
-            $code = false;
-            $sz = null;
-            $color = null;
-            $font = null;
-            if ($rPr !== null) {
-                $rPr->registerXPathNamespace('a', self::NS_A);
-                $b = ((string) ($rPr['b'] ?? '0')) === '1';
-                $i = ((string) ($rPr['i'] ?? '0')) === '1';
-                $u = ((string) ($rPr['u'] ?? 'none')) !== 'none';
-                $sz = ctype_digit((string) ($rPr['sz'] ?? '')) ? (int) $rPr['sz'] : null;
-                $solid = $this->aChild($rPr, 'solidFill');
-                $color = $solid !== null ? $this->solidFillColor($solid) : null;
-                $latin = $rPr->xpath('a:latin');
-                if (!empty($latin)) {
-                    $face = (string) $latin[0]['typeface'];
-                    $typeface = strtolower($face);
-
-                    // Exact match against the typeface the deck RECORDED first,
-                    // then the name sniff.
-                    //
-                    // The sniff alone was sound while the writer always emitted
-                    // Consolas. Once a deck can name its own mono font it is
-                    // not: "Fira Code" and "Cascadia" contain none of these
-                    // words, so a code run came back as plain text — a silent
-                    // downgrade on a document that opened perfectly.
-                    //
-                    // The sniff stays as the fallback, because it is the only
-                    // thing that works for a pptx written by anything else.
-                    $recorded = strtolower($this->monoTypeface);
-
-                    if (($recorded !== '' && $typeface === $recorded)
-                        || str_contains($typeface, 'consola')
-                        || str_contains($typeface, 'mono')
-                        || str_contains($typeface, 'courier')) {
-                        $code = true;
-                    } elseif ($face !== '') {
-                        $font = $face;
-                    }
-                }
-            }
-            $parsed[] = ['text' => $text, 'b' => $b, 'i' => $i, 'u' => $u, 'code' => $code, 'sz' => $sz, 'color' => $color, 'font' => $font];
-        }
-
-        return [$isBullet, $parsed];
-    }
-
-    /**
-     * One paragraph's runs back into a single line of markdown source.
-     * Returns `[markdownLine, anyDecoration]`. The flag lets the caller decide
-     * whether to mark the whole text element as `format=markdown` (we only do
-     * so when at least one run carried decoration or the paragraph was a
-     * bullet).
-     *
-     * Heuristic for inline span emission:
-     *   - Bold shared by every text run of the ELEMENT ($allBold) is the
-     *     element's `style.weight` and gets no `**` markers. Same for italic.
-     *   - Otherwise `**` wraps the bold runs — the canonical markdown case.
-     *   - Code runs (the mono font) always wrap in backticks because that's
-     *     how the writer encodes them.
-     *
-     * We intentionally do NOT try to reconstruct `# ATX headings` from
-     * run sizes — there's no reliable way to distinguish a hand-styled
-     * "large bold title" from a markdown-emitted `#` heading. Round-trip
-     * fidelity stops at inline spans.
-     *
-     * @param  list<array<string, mixed>>  $parsed
-     * @return array{0: string, 1: bool}
-     */
-    private function runsToMarkdown(bool $isBullet, array $parsed, bool $allBold, bool $allItalic): array
-    {
-        $anyNonEmpty = false;
-        foreach ($parsed as $run) {
-            if ($run['text'] !== '') {
-                $anyNonEmpty = true;
-            }
-        }
-        if (!$anyNonEmpty) {
-            return [$isBullet ? '- ' : '', $isBullet];
-        }
-
-        // Coalesce adjacent runs that carry the SAME decoration.
-        //
-        // DrawingML splits text into runs for reasons that have nothing to do
-        // with emphasis — a syntax highlighter emits one run per token, all of
-        // them code — and emitting a marker per run produces markdown that is
-        // not merely ugly but WRONG. A highlighted `const deck = 1;` came back
-        // as "`const`` deck = ``1``;`", where every pair of adjacent backticks
-        // closes one span and opens the next, so re-parsing it yields the
-        // inverse of the intended emphasis.
-        //
-        // Merging first is also what makes the output stable: the same text
-        // reads the same whether the writer split it into one run or six.
-        $merged = [];
-        foreach ($parsed as $run) {
-            $last = $merged !== [] ? array_key_last($merged) : null;
-
-            if ($last !== null
-                && $merged[$last]['b'] === $run['b']
-                && $merged[$last]['i'] === $run['i']
-                && $merged[$last]['code'] === $run['code']) {
-                $merged[$last]['text'] .= $run['text'];
-                continue;
-            }
-
-            $merged[] = $run;
-        }
-        $parsed = $merged;
-
-        // Second pass: emit, treating uniform bold/italic as the
-        // paragraph default (no markers).
-        $line = '';
-        $anyDecoration = false;
-        foreach ($parsed as $run) {
-            $text = $run['text'];
-            $emitBold = $run['b'] && !$allBold;
-            $emitItalic = $run['i'] && !$allItalic;
-            if ($run['code']) {
-                $line .= '`' . $text . '`';
-                $anyDecoration = true;
-            } elseif ($emitBold && $emitItalic) {
-                $line .= '***' . $text . '***';
-                $anyDecoration = true;
-            } elseif ($emitBold) {
-                $line .= '**' . $text . '**';
-                $anyDecoration = true;
-            } elseif ($emitItalic) {
-                $line .= '*' . $text . '*';
-                $anyDecoration = true;
-            } else {
-                $line .= $text;
-            }
-        }
-
-        if ($isBullet) {
-            return ['- ' . $line, true];
-        }
-
-        return [$line, $anyDecoration];
     }
 }

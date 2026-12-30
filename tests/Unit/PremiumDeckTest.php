@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use DarkSlide\Agent;
+use DarkSlide\Reader\PptxReader;
+use DarkSlide\Tests\Support\ReadBackPackage;
 use DarkSlide\Writer\PptxWriter;
 
 /**
@@ -203,10 +205,6 @@ describe('theme.fonts.mono actually reaches the code', function () {
         // naming one would have round-tripped its code back as ordinary prose —
         // a silent downgrade on a file that opens perfectly.
         //
-        // On the read side a `code` element is a documented one-way loss: it
-        // returns as a text element carrying an inline-code span, the same way a
-        // `kpiBand` returns as the table it became. The assertion is that the
-        // code was RECOGNISED — the backticks are the evidence.
         $deck = brandDeck();
         $deck['theme']['fonts']['mono'] = 'Fira Code';
 
@@ -215,21 +213,22 @@ describe('theme.fonts.mono actually reaches the code', function () {
         try {
             Agent::write($deck, $path);
             $back = Agent::read($path);
-            $content = $back['slides'][1]['elements'][0]['content'] ?? '';
+            $element = $back['slides'][1]['elements'][0];
 
-            expect($content)->toContain('const deck');
-            expect($content)->toStartWith('`');
+            expect($element['type'])->toBe('code');
+            expect($element['code'])->toBe($deck['slides'][1]['elements'][0]['code']);
         } finally {
             @unlink($path);
         }
     });
 
-    it('does not shred a highlighted line into one backtick span per token', function () {
-        // A syntax highlighter emits one run PER TOKEN, and every one of them
-        // is code. The reader emitted a marker per run, so `const deck = 1;`
-        // came back as "`const`` deck = ``1``;`" — where each pair of adjacent
-        // backticks closes one span and opens the next, meaning a re-parse
-        // yields the INVERSE of the emphasis it was trying to preserve.
+    it('does not shred a highlighted line that is no longer a code block', function () {
+        // A syntax highlighter emits one run PER TOKEN. The reader emitted a
+        // marker per run, so `const deck = 1;` came back as
+        // "`const`` deck = ``1``;`", where each pair of adjacent backticks closes
+        // one span and opens the next, meaning a re-parse yields the INVERSE of
+        // the emphasis it was trying to preserve. A box that is code throughout is
+        // a box in a mono face, so it needs no markers at all.
         //
         // Adjacent runs carrying the same decoration are now merged before
         // anything is emitted, which also makes the output independent of how
@@ -239,15 +238,15 @@ describe('theme.fonts.mono actually reaches the code', function () {
 
         try {
             Agent::write($deck, $path);
-            $content = Agent::read($path)['slides'][1]['elements'][0]['content'] ?? '';
+            // A file from before code blocks said that they are.
+            $bytes = ReadBackPackage::withParts((string) file_get_contents($path), [
+                'ppt/slides/slide2.xml' => static fn (string $xml): string => (string) preg_replace('/<p:extLst>.*?<\/p:extLst>/', '', $xml),
+            ]);
+            $element = (new PptxReader())->fromBytes($bytes)['slides'][1]['elements'][0];
 
-            expect($content)->not->toContain('``');
-
-            // One span per LINE — the code block is two lines, and each comes
-            // back as a single wrapped span rather than one per token.
-            foreach (explode("\n", $content) as $line) {
-                expect(substr_count($line, '`'))->toBe(2, "expected one span in: {$line}");
-            }
+            expect($element['type'])->toBe('text');
+            expect($element['content'])->toBe($deck['slides'][1]['elements'][0]['code']);
+            expect($element['style']['fontFamily'])->toBe('JetBrains Mono');
         } finally {
             @unlink($path);
         }
