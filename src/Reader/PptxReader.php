@@ -57,7 +57,19 @@ final class PptxReader
     private const NS_P = 'http://schemas.openxmlformats.org/presentationml/2006/main';
     private const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
+    private const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+
     private const NS_C = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+
+    /** Groups inside groups past this depth are passed over. */
+    private const MAX_GROUP_DEPTH = 32;
+
+    /**
+     * The groups around the element being read, outermost first.
+     *
+     * @var list<array{x: int, y: int, cx: int, cy: int, chX: int, chY: int, chCx: int, chCy: int, rot: int, flipH: bool, flipV: bool}>
+     */
+    private array $groups = [];
 
     /** Current slide's relationships, keyed by rId -> ['type' => ..., 'target' => ...]. */
     private array $currentSlideRels = [];
@@ -696,29 +708,132 @@ final class PptxReader
             $slide['background'] = $bg;
         }
 
-        $shapes = $sx->xpath('//p:sp') ?: [];
-        foreach ($shapes as $shape) {
-            $element = $this->parseShape($shape);
-            if ($element !== null) {
-                $slide['elements'][] = $element;
-            }
-        }
-        $pics = $sx->xpath('//p:pic') ?: [];
-        foreach ($pics as $pic) {
-            $element = $this->parsePic($pic);
-            if ($element !== null) {
-                $slide['elements'][] = $element;
-            }
-        }
-        $graphicFrames = $sx->xpath('//p:graphicFrame') ?: [];
-        foreach ($graphicFrames as $gf) {
-            $element = $this->parseGraphicFrame($gf);
-            if ($element !== null) {
-                $slide['elements'][] = $element;
-            }
+        $this->groups = [];
+        $tree = $sx->xpath('p:cSld/p:spTree')[0] ?? null;
+        if ($tree !== null) {
+            $slide['elements'] = $this->readTree($tree);
         }
 
         return $slide;
+    }
+
+    /**
+     * The elements of a shape tree, in the order the file lists them, which is
+     * the order they are painted in: the first is at the back. All the kinds are
+     * walked together; reading one kind after another put every picture on top
+     * of every shape.
+     *
+     * A group's members are read in its place. Where the file offers
+     * alternatives, the first one that gives an element is used and the rest
+     * are not, because they are the same thing drawn again.
+     *
+     * Passed over: connectors, ink, and groups nested deeper than MAX_GROUP_DEPTH.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function readTree(SimpleXMLElement $tree): array
+    {
+        $tree->registerXPathNamespace('p', self::NS_P);
+        $tree->registerXPathNamespace('mc', self::NS_MC);
+        $elements = [];
+        foreach ($tree->xpath('p:sp|p:pic|p:graphicFrame|p:grpSp|mc:AlternateContent') ?: [] as $node) {
+            switch ($node->getName()) {
+                case 'grpSp':
+                    if (count($this->groups) < self::MAX_GROUP_DEPTH) {
+                        $this->groups[] = $this->groupSpace($node);
+                        array_push($elements, ...$this->readTree($node));
+                        array_pop($this->groups);
+                    }
+                    break;
+                case 'AlternateContent':
+                    $node->registerXPathNamespace('mc', self::NS_MC);
+                    foreach ($node->xpath('mc:Choice|mc:Fallback') ?: [] as $branch) {
+                        $read = $this->readTree($branch);
+                        if ($read !== []) {
+                            array_push($elements, ...$read);
+                            break;
+                        }
+                    }
+                    break;
+                default:
+                    $element = match ($node->getName()) {
+                        'sp' => $this->parseShape($node),
+                        'pic' => $this->parsePic($node),
+                        default => $this->parseGraphicFrame($node),
+                    };
+                    if ($element !== null) {
+                        $elements[] = $element;
+                    }
+            }
+        }
+
+        return $elements;
+    }
+
+    /**
+     * A group's box and the space its members are written in. A group that
+     * states neither changes nothing.
+     *
+     * @return array{x: int, y: int, cx: int, cy: int, chX: int, chY: int, chCx: int, chCy: int, rot: int, flipH: bool, flipV: bool}
+     */
+    private function groupSpace(SimpleXMLElement $group): array
+    {
+        $group->registerXPathNamespace('p', self::NS_P);
+        $group->registerXPathNamespace('a', self::NS_A);
+        $xfrm = $group->xpath('p:grpSpPr/a:xfrm')[0] ?? null;
+        $xfrm?->registerXPathNamespace('a', self::NS_A);
+        $int = static fn (string $child, string $name): int => (int) (($xfrm?->xpath('a:' . $child)[0] ?? null)[$name] ?? 0);
+        $on = static fn (string $name): bool => in_array((string) ($xfrm[$name] ?? ''), ['1', 'true'], true);
+
+        return [
+            'x' => $int('off', 'x'), 'y' => $int('off', 'y'), 'cx' => $int('ext', 'cx'), 'cy' => $int('ext', 'cy'),
+            'chX' => $int('chOff', 'x'), 'chY' => $int('chOff', 'y'), 'chCx' => $int('chExt', 'cx'), 'chCy' => $int('chExt', 'cy'),
+            'rot' => self::angle($xfrm), 'flipH' => $on('flipH'), 'flipV' => $on('flipV'),
+        ];
+    }
+
+    /** An `<a:xfrm>`'s rotation in 60000ths of a degree; 0 when absent or not an angle. */
+    private static function angle(?SimpleXMLElement $xfrm): int
+    {
+        $rot = (string) ($xfrm['rot'] ?? '');
+
+        return preg_match('/^-?[0-9]{1,9}$/D', $rot) === 1 ? (int) $rot : 0;
+    }
+
+    /**
+     * An element's box on the slide, with every group around it applied, or null
+     * when the element does not state one (it inherits it from a layout).
+     *
+     * @return array{x: int, y: int, cx: int, cy: int, rot: int}|null
+     */
+    private function boxOf(?SimpleXMLElement $xfrm): ?array
+    {
+        $xfrm?->registerXPathNamespace('a', self::NS_A);
+        $offset = $xfrm?->xpath('a:off')[0] ?? null;
+        $extent = $xfrm?->xpath('a:ext')[0] ?? null;
+        if ($offset === null || $extent === null) {
+            return null;
+        }
+
+        return GroupPlacement::place([
+            'x' => (int) $offset['x'], 'y' => (int) $offset['y'],
+            'cx' => (int) $extent['cx'], 'cy' => (int) $extent['cy'],
+            'rot' => self::angle($xfrm),
+        ], $this->groups);
+    }
+
+    /**
+     * @param  array{x: int, y: int, cx: int, cy: int, rot: int}  $box
+     * @return array{x: float, y: float, w: float, h: float}
+     */
+    private function geometry(array $box): array
+    {
+        return [
+            'x' => $this->fracX($box['x']),
+            'y' => $this->fracY($box['y']),
+            'w' => $this->fracX($box['cx']),
+            'h' => $this->fracY($box['cy']),
+        ];
     }
 
     /**
@@ -1001,26 +1116,14 @@ final class PptxReader
         $sp->registerXPathNamespace('a', self::NS_A);
         $sp->registerXPathNamespace('p', self::NS_P);
 
-        $xfrm = $sp->xpath('.//a:xfrm')[0] ?? null;
-        if ($xfrm === null) {
+        $box = $this->boxOf($sp->xpath('.//a:xfrm')[0] ?? null);
+        if ($box === null) {
             return null;
         }
-        $offset = $xfrm->xpath('a:off')[0] ?? null;
-        $extent = $xfrm->xpath('a:ext')[0] ?? null;
-        if ($offset === null || $extent === null) {
-            return null;
-        }
-        $x = (int) $offset['x'];
-        $y = (int) $offset['y'];
-        $cx = (int) $extent['cx'];
-        $cy = (int) $extent['cy'];
 
         $base = [
             'id' => (string) ($sp->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId()),
-            'x' => $this->fracX($x),
-            'y' => $this->fracY($y),
-            'w' => $this->fracX($cx),
-            'h' => $this->fracY($cy),
+            ...$this->geometry($box),
         ];
 
         // Text body present?
@@ -1093,13 +1196,8 @@ final class PptxReader
         $pic->registerXPathNamespace('a', self::NS_A);
         $pic->registerXPathNamespace('p', self::NS_P);
 
-        $xfrm = $pic->xpath('.//a:xfrm')[0] ?? null;
-        if ($xfrm === null) {
-            return null;
-        }
-        $offset = $xfrm->xpath('a:off')[0] ?? null;
-        $extent = $xfrm->xpath('a:ext')[0] ?? null;
-        if ($offset === null || $extent === null) {
+        $box = $this->boxOf($pic->xpath('.//a:xfrm')[0] ?? null);
+        if ($box === null) {
             return null;
         }
 
@@ -1119,10 +1217,7 @@ final class PptxReader
         return [
             'id' => (string) ($pic->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId()),
             'type' => 'image',
-            'x' => $this->fracX((int) $offset['x']),
-            'y' => $this->fracY((int) $offset['y']),
-            'w' => $this->fracX((int) $extent['cx']),
-            'h' => $this->fracY((int) $extent['cy']),
+            ...$this->geometry($box),
             'src' => $src,
             'fit' => 'contain',
         ];
@@ -1140,19 +1235,14 @@ final class PptxReader
         $gf->registerXPathNamespace('a', self::NS_A);
         $gf->registerXPathNamespace('p', self::NS_P);
 
-        $xfrm = $gf->xpath('.//p:xfrm')[0] ?? null;
-        if ($xfrm === null) {
-            return null;
-        }
-        $offset = $xfrm->xpath('a:off')[0] ?? null;
-        $extent = $xfrm->xpath('a:ext')[0] ?? null;
-        if ($offset === null || $extent === null) {
+        $box = $this->boxOf($gf->xpath('.//p:xfrm')[0] ?? null);
+        if ($box === null) {
             return null;
         }
 
         $tbl = $gf->xpath('.//a:tbl')[0] ?? null;
         if ($tbl === null) {
-            return $this->parseChartFrame($gf, $offset, $extent);
+            return $this->parseChartFrame($gf, $box);
         }
         $tbl->registerXPathNamespace('a', self::NS_A);
 
@@ -1273,10 +1363,7 @@ final class PptxReader
         return [
             'id' => (string) ($gf->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId('imported-table-')),
             'type' => 'table',
-            'x' => $this->fracX((int) $offset['x']),
-            'y' => $this->fracY((int) $offset['y']),
-            'w' => $this->fracX((int) $extent['cx']),
-            'h' => $this->fracY((int) $extent['cy']),
+            ...$this->geometry($box),
             'columns' => $columns,
             'rows' => $bodyRows,
             'style' => $style,
@@ -1294,9 +1381,10 @@ final class PptxReader
      * `data[i].itemStyle`, data labels as `label.show`, and the legend. Read from
      * the part's literal caches; a chart this reader does not model is null.
      *
+     * @param  array{x: int, y: int, cx: int, cy: int, rot: int}  $box
      * @return array<string, mixed>|null
      */
-    private function parseChartFrame(SimpleXMLElement $gf, SimpleXMLElement $offset, SimpleXMLElement $extent): ?array
+    private function parseChartFrame(SimpleXMLElement $gf, array $box): ?array
     {
         $gf->registerXPathNamespace('c', self::NS_C);
         $gf->registerXPathNamespace('r', self::NS_R);
@@ -1426,10 +1514,7 @@ final class PptxReader
         return [
             'id' => (string) ($gf->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId('imported-chart-')),
             'type' => 'chart',
-            'x' => $this->fracX((int) $offset['x']),
-            'y' => $this->fracY((int) $offset['y']),
-            'w' => $this->fracX((int) $extent['cx']),
-            'h' => $this->fracY((int) $extent['cy']),
+            ...$this->geometry($box),
             'option' => $option,
         ];
     }
