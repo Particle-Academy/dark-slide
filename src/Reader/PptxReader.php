@@ -8,6 +8,7 @@ use DarkSlide\Archive\OfficeTemplate;
 use DarkSlide\Archive\PartXml;
 use DarkSlide\Archive\SourceArchive;
 use DarkSlide\Helpers\Emu;
+use DarkSlide\Helpers\ImageFit;
 use HashContext;
 use SimpleXMLElement;
 
@@ -1202,25 +1203,74 @@ final class PptxReader
         }
 
         $src = '';
+        $size = null;
         $blip = $pic->xpath('.//a:blip');
         if (!empty($blip)) {
             $blip[0]->registerXPathNamespace('r', self::NS_R);
             $rid = (string) $blip[0]->attributes(self::NS_R)['embed'];
             if ($rid !== '' && isset($this->currentSlideRels[$rid])) {
-                $dataUri = $this->readMediaAsDataUri($this->currentSlideRels[$rid]['target']);
+                $target = $this->currentSlideRels[$rid]['target'];
+                $dataUri = $this->readMediaAsDataUri($target);
                 if ($dataUri !== null) {
                     $src = $dataUri;
+                    $size = ImageFit::size((string) $this->part($this->currentZip, $target));
                 }
             }
         }
+        $alt = (string) ($pic->xpath('p:nvPicPr/p:cNvPr')[0]['descr'] ?? '');
 
         return [
             'id' => (string) ($pic->xpath('.//p:cNvPr')[0]['name'] ?? $this->nextFallbackId()),
             'type' => 'image',
             ...$this->geometry($box),
             'src' => $src,
-            'fit' => 'contain',
+            ...$this->pictureFit($pic->xpath('p:blipFill/a:srcRect')[0] ?? null, $box, $size),
+            ...($alt !== '' ? ['alt' => $alt] : []),
         ];
+    }
+
+    /**
+     * How the picture sits in its box, read from the crop and the proportions,
+     * because the file states neither word.
+     *
+     *   - a crop the writer would make for `cover` is `cover`
+     *   - any other crop is stated as `crop`, on a `fill`
+     *   - no crop, in a box with the picture's own proportions: `contain`
+     *   - no crop, in any other box: stretched, so `fill`
+     *
+     * A picture whose size cannot be read reads as `fill`, which is what the
+     * file does with it. A crop that reaches outside the picture (PowerPoint's
+     * way of leaving a margin) or leaves nothing of it has no equivalent here
+     * and reads as `contain`, without a crop.
+     *
+     * @param  array{x: int, y: int, cx: int, cy: int, rot: int}  $box
+     * @param  array{int, int}|null  $size
+     * @return array{fit: string, crop?: array{x: int|float, y: int|float, w: int|float, h: int|float}}
+     */
+    private function pictureFit(?SimpleXMLElement $srcRect, array $box, ?array $size): array
+    {
+        $inset = [];
+        foreach (['l', 't', 'r', 'b'] as $side) {
+            $value = (string) ($srcRect[$side] ?? '0');
+            if (preg_match('/^[0-9]{1,6}$/D', $value) !== 1) {
+                return ['fit' => 'contain'];
+            }
+            $inset[$side] = (int) $value;
+        }
+        $boxW = max(1, $box['cx']);
+        $boxH = max(1, $box['cy']);
+        if (isset($srcRect['l']) && $size !== null && $inset === ImageFit::cover($boxW, $boxH, ...$size)) {
+            return ['fit' => 'cover'];
+        }
+        if (array_sum($inset) === 0) {
+            return ['fit' => $size !== null && ImageFit::sameShape($boxW, $boxH, ...$size) ? 'contain' : 'fill'];
+        }
+        $w = 100000 - $inset['l'] - $inset['r'];
+        $h = 100000 - $inset['t'] - $inset['b'];
+
+        return $w > 0 && $h > 0
+            ? ['fit' => 'fill', 'crop' => ['x' => $inset['l'] / 100000, 'y' => $inset['t'] / 100000, 'w' => $w / 100000, 'h' => $h / 100000]]
+            : ['fit' => 'contain'];
     }
 
     /**

@@ -9,6 +9,7 @@ use DarkSlide\Helpers\ChartTranslator;
 use DarkSlide\Helpers\Color;
 use DarkSlide\Helpers\DesignUnits;
 use DarkSlide\Helpers\Emu;
+use DarkSlide\Helpers\ImageFit;
 use DarkSlide\Helpers\MarkdownInline;
 use DarkSlide\Helpers\SyntaxHighlighter;
 use DarkSlide\Helpers\Xml;
@@ -1728,7 +1729,8 @@ final class PptxWriter
         if ($explicitCrop !== null) {
             $srcRect = $explicitCrop;
         } elseif ($fit === 'cover' && $imgW > 0 && $imgH > 0) {
-            $srcRect = $this->coverSrcRect($boxW, $boxH, $imgW, $imgH);
+            $cover = ImageFit::cover($boxW, $boxH, $imgW, $imgH);
+            $srcRect = '<a:srcRect l="' . $cover['l'] . '" t="' . $cover['t'] . '" r="' . $cover['r'] . '" b="' . $cover['b'] . '"/>';
         } elseif (($fit === 'contain' || $fit === 'scale-down') && $imgW > 0 && $imgH > 0) {
             [$offX, $offY, $extW, $extH] = $this->containedRect($boxX, $boxY, $boxW, $boxH, $imgW, $imgH);
         }
@@ -1781,41 +1783,19 @@ final class PptxWriter
     }
 
     /**
-     * Build the centre-crop `<a:srcRect>` for `fit: cover`. The image fills
-     * the box; whichever axis overflows is cropped equally on both sides.
-     */
-    private function coverSrcRect(int $boxW, int $boxH, int $imgW, int $imgH): string
-    {
-        $boxAspect = $boxW / $boxH;
-        $imgAspect = $imgW / $imgH;
-        $l = $t = $r = $b = 0;
-
-        if ($imgAspect > $boxAspect) {
-            // Image is wider than the box — crop left/right.
-            $visibleFrac = $boxAspect / $imgAspect;
-            $inset = (int) round((1 - $visibleFrac) / 2 * 100000);
-            $l = $inset;
-            $r = $inset;
-        } elseif ($imgAspect < $boxAspect) {
-            // Image is taller than the box — crop top/bottom.
-            $visibleFrac = $imgAspect / $boxAspect;
-            $inset = (int) round((1 - $visibleFrac) / 2 * 100000);
-            $t = $inset;
-            $b = $inset;
-        }
-
-        return '<a:srcRect l="' . $l . '" t="' . $t . '" r="' . $r . '" b="' . $b . '"/>';
-    }
-
-    /**
      * Compute the letterboxed off/ext (in EMU) for `fit: contain` /
      * `scale-down`: the image is scaled to fit entirely inside the box,
-     * preserving aspect, and centred.
+     * preserving aspect, and centred. A box that already has the image's
+     * proportions is kept exactly, so reading a letterboxed image and writing
+     * it again does not move it by the rounding.
      *
      * @return array{0: int, 1: int, 2: int, 3: int}  [offX, offY, extW, extH]
      */
     private function containedRect(int $boxX, int $boxY, int $boxW, int $boxH, int $imgW, int $imgH): array
     {
+        if (ImageFit::sameShape($boxW, $boxH, $imgW, $imgH)) {
+            return [$boxX, $boxY, $boxW, $boxH];
+        }
         $scale = min($boxW / $imgW, $boxH / $imgH);
         $extW = max(1, (int) round($imgW * $scale));
         $extH = max(1, (int) round($imgH * $scale));

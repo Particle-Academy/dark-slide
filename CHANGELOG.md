@@ -7,6 +7,7 @@
 - Tests: the fancy-conformance pin moved from 0.71.0 to 0.72.0 (dev-only). No runtime change; nothing to do.
 - Tests: the fancy-conformance pin moved from 0.70.0 to 0.71.0 (dev-only). No runtime change; nothing to do.
 - Tests: the fancy-conformance pin moved from 0.64.0 to 0.70.0 (dev-only). No runtime change; nothing to do.
+- **BREAKING: `fit` on a picture read from a file now says how the picture really sits in its box.** It was always `contain`. A stretched picture now reads as `fill`, one cropped to fill its box as `cover`, one cropped any other way as `fill` with a `crop`, and one in a box with its own proportions still as `contain`. What to do: if you draw `fit` as given, nothing. If you relied on every picture being `contain`, set it yourself after reading, and drop `crop`.
 
 ### Fixed
 
@@ -14,6 +15,9 @@
 - **Shapes inside a group are read where the slide shows them.** Their position and size came back in the group's own coordinates. Nothing to do.
 - **Content a file offers in two versions is read once.** PowerPoint stores some objects twice, for new and for older programs, and both came back, one on top of the other. Nothing to do.
 - An element with no name in the file is numbered in the order it is drawn, so its generated id can differ from the one an earlier version gave it. If you store reads and compare them, expect one change per such deck.
+- **Writing a read picture again no longer reshapes it.** A stretched or cropped picture came back letterboxed. Its crop now comes back too, as `crop`. Nothing to do.
+- A picture's alternative text comes back as `alt`. Nothing to do.
+- A `contain` picture whose box already has the picture's proportions, to within a tenth of a point, keeps that box exactly instead of moving by a rounding error. Nothing to do.
 
 ## [0.23.1] - 2026-12-25
 
