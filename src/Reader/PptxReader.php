@@ -62,6 +62,9 @@ final class PptxReader
 
     private const NS_C = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 
+    /** Holds an element's id in the file until its slide has been read; never returned. */
+    private const SHAPE_ID = '#shape';
+
     /** Groups inside groups past this depth are passed over. */
     private const MAX_GROUP_DEPTH = 32;
 
@@ -712,7 +715,11 @@ final class PptxReader
         $this->groups = [];
         $tree = $sx->xpath('p:cSld/p:spTree')[0] ?? null;
         if ($tree !== null) {
-            $slide['elements'] = $this->readTree($tree);
+            $slide['elements'] = $this->withAnimations($this->readTree($tree), $sx);
+        }
+        $transition = SlideMotion::transition($sx);
+        if ($transition !== null) {
+            $slide['transition'] = $transition;
         }
 
         return $slide;
@@ -763,9 +770,35 @@ final class PptxReader
                         default => $this->parseGraphicFrame($node),
                     };
                     if ($element !== null) {
+                        $node->registerXPathNamespace('p', self::NS_P);
+                        $element[self::SHAPE_ID] = (string) ($node->xpath('.//p:cNvPr')[0]['id'] ?? '');
                         $elements[] = $element;
                     }
             }
+        }
+
+        return $elements;
+    }
+
+    /**
+     * The elements with their entrance animations, and without the shape ids
+     * the timing tree names them by.
+     *
+     * @param  list<array<string, mixed>>  $elements
+     * @return list<array<string, mixed>>
+     */
+    private function withAnimations(array $elements, SimpleXMLElement $slide): array
+    {
+        $shapes = [];
+        foreach ($elements as $i => $element) {
+            $shapes[] = [
+                'spid' => $element[self::SHAPE_ID],
+                'paragraphs' => $element['type'] === 'text' ? substr_count($element['content'], "\n") + 1 : null,
+            ];
+            unset($elements[$i][self::SHAPE_ID]);
+        }
+        foreach (SlideMotion::animations($slide, $shapes) as $i => $animation) {
+            $elements[$i]['animation'] = $animation;
         }
 
         return $elements;

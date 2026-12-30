@@ -35,6 +35,12 @@ it('reads', function (array $case) {
 
     // Whatever came out is a deck we accept, and writing it settles it.
     expect((new Validator())->validate($deck))->toBe([]);
+    // (`settles: false`: the file says something our files cannot hold.)
     $again = (new PptxReader())->fromBytes(Agent::toBytes($deck));
-    expect($again)->toEqual($deck);
+    if ($expect['settles'] ?? true) {
+        expect($again)->toEqual($deck);
+    } else {
+        expect($again)->not->toEqual($deck)
+            ->and((new PptxReader())->fromBytes(Agent::toBytes($again)))->toEqual($again);
+    }
 })->with(ReadBackPackage::cases());
