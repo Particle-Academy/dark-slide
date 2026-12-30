@@ -2128,7 +2128,12 @@ final class PptxWriter
             return '<a:endParaRPr lang="en-US" sz="' . Emu::hundredthsOfPoint((float) $cell['fontSize']) . '"/>';
         }
 
-        return '<a:r>' . $rPr . '<a:t>' . Xml::text((string) $cell['text']) . '</a:t></a:r>';
+        $lines = array_map(
+            static fn (string $line): string => $line === '' ? '' : '<a:r>' . $rPr . '<a:t>' . Xml::text($line) . '</a:t></a:r>',
+            explode("\n", self::newlines((string) $cell['text'])),
+        );
+
+        return implode('<a:br>' . $rPr . '</a:br>', $lines);
     }
 
     // ─── Charts ───────────────────────────────────────────────────────────

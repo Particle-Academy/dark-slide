@@ -145,3 +145,12 @@ it('does not flag a row that matches at least one column', function () {
 
     expect($errors)->toBe([]);
 });
+
+it('writes a line break in a cell as a break', function () {
+    $xml = trsSlideXml([['plan' => "one\r\ntwo\n\nfour", 'price' => "\n"]]);
+    $bare = (string) preg_replace('#<a:rPr\b.*?</a:rPr>#s', '', $xml);
+
+    expect($bare)->toContain('<a:r><a:t>one</a:t></a:r><a:br></a:br><a:r><a:t>two</a:t></a:r><a:br></a:br><a:br></a:br><a:r><a:t>four</a:t></a:r></a:p>')
+        // A break looks like the words around it, or an empty line has its own height.
+        ->and(preg_match_all('#<a:br><a:rPr[^>]* sz="\d+"#', $xml))->toBe(4);
+});
