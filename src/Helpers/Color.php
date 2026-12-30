@@ -64,6 +64,12 @@ final class Color
         return [$fallbackHex, 100000];
     }
 
+    /** A colour as DrawingML states it, with its transparency only when it has any. */
+    public static function srgb(string $hex, int $alpha = 100000): string
+    {
+        return '<a:srgbClr val="' . $hex . '"' . ($alpha < 100000 ? '><a:alpha val="' . $alpha . '"/></a:srgbClr>' : '/>');
+    }
+
     /**
      * Subset of CSS named colors we recognise. The common ones are enough
      * — the rest fall back to the supplied default in {@see parse()}.

@@ -552,7 +552,7 @@ final class PptxReader
         $out = [];
         if (Drawing::child($spPr, 'noFill') !== null) {
             $out['fill'] = 'transparent';
-        } elseif (($color = Drawing::color(Drawing::child($spPr, 'solidFill'))) !== null) {
+        } elseif (($color = Drawing::fill($spPr)) !== null) {
             $out['fill'] = $color;
         }
 
@@ -1229,7 +1229,8 @@ final class PptxReader
         };
         $paint = $this->shapePaint($spPr);
         $radius = TextBox::radius($spPr, $width, $height);
-        $shape = $shapeKind === null ? null : ['type' => 'shape', 'shape' => $shapeKind] + $paint + ($radius !== null ? ['radius' => $radius] : []);
+        // A fill that cannot be read is none: without one the writer would add its own tint.
+        $shape = $shapeKind === null ? null : ['type' => 'shape', 'shape' => $shapeKind] + $paint + ['fill' => 'transparent'] + ($radius !== null ? ['radius' => $radius] : []);
 
         $text = (new TextBody($this->monoTypeface))->read($body);
         if ($text === null || ($text['empty'] && ! $isTextBox)) {

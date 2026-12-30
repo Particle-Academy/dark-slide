@@ -248,7 +248,7 @@ final class Schema
                     'properties' => [
                         'width' => ['type' => 'number', 'description' => 'Line width in design pixels. Unset gives a 1pt line; 0 draws no line.'],
                         'color' => ['type' => 'string', 'description' => 'Hex colour. Default "#CBD5E1".'],
-                        'style' => ['type' => 'string', 'description' => '"solid" (default), or a DrawingML dash name such as "dash" or "sysDot".'],
+                        'style' => ['type' => 'string', 'description' => '"solid" (default), "dashed", "dotted", or another DrawingML dash name such as "lgDash".'],
                     ],
                 ],
                 'padding' => ['type' => ['number', 'object'], 'description' => 'Inset between the box edge and the text, in design pixels: one number for every side (on the default canvas 32 is written as 12pt), or {left, right, top, bottom}. When unset the insets are PowerPoint\'s own 7.2pt left and right and 3.6pt top and bottom, widened to clear an accent bar.'],

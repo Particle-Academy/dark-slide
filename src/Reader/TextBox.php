@@ -10,8 +10,8 @@ use SimpleXMLElement;
 /**
  * The box around a text element, as the deck's `style` states it: the inverse of
  * {@see BoxDecoration}. Each part is read only when the writer would paint the
- * same thing again; a see-through fill or outline, for one, has no way to be
- * stated and is left out.
+ * same thing again; a see-through outline, for one, has no way to be stated and
+ * is left out.
  */
 final class TextBox
 {
@@ -30,7 +30,7 @@ final class TextBox
         $insets = self::DEFAULT_INSETS;
         // On any other outline a fill would come back as a filled rectangle.
         if (in_array($geometry, ['', 'rect', 'roundRect'], true)) {
-            $fill = Drawing::opaque(Drawing::child($spPr, 'solidFill'));
+            $fill = Drawing::fill($spPr);
             if ($fill !== null) {
                 $style['fill'] = $fill;
             }
@@ -149,7 +149,7 @@ final class TextBox
         }
         $stops = [];
         foreach (Drawing::child($gradient, 'gsLst')?->children(Drawing::NS_A) ?? [] as $stop) {
-            $stops[] = [Drawing::number($stop, 'pos'), Drawing::opaque($stop)];
+            $stops[] = [Drawing::number($stop, 'pos'), Drawing::color($stop)];
         }
         if (count($stops) !== 4 || in_array(null, array_merge(...$stops), true)) {
             return null;
@@ -162,6 +162,10 @@ final class TextBox
         $onRight = $edge >= 50000;
         $share = $onRight ? 100000 - $next : $edge;
         $bar = ['color' => $onRight ? $right : $left];
+        // Only what is beside it may be see-through; the writer's bar is solid.
+        if ($bar['color'][0] !== '#') {
+            return null;
+        }
         if ($share !== BoxDecoration::accentStop([], $width)) {
             $bar['width'] = Pixels::simplest(
                 $width * $share / 100000,

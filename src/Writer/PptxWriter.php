@@ -851,7 +851,8 @@ final class PptxWriter
      *           actually animates)
      *   none / unknown → omitted entirely
      *
-     * Speed (`spd`) is derived from `duration` (ms): >=700 → slow,
+     * A stated `duration` (ms) is written as PowerPoint's exact one, and as a
+     * speed (`spd`) for programs that do not know that: >=700 → slow,
      * <=250 → fast, otherwise med. When the slide has no transition the
      * deck-level `theme.defaultTransition` is used as a fallback.
      *
@@ -887,7 +888,18 @@ final class PptxWriter
             return '';
         }
 
-        return '<p:transition spd="' . $spd . '">' . $effect . '</p:transition>';
+        $plain = '<p:transition spd="' . $spd . '">' . $effect . '</p:transition>';
+        $ms = is_numeric($spec['duration'] ?? null) ? round((float) $spec['duration']) : -1.0;
+        if ($ms < 0 || $ms > 2147483647) {
+            return $plain;
+        }
+
+        // The exact time is an addition of PowerPoint 2010, and the format wants
+        // such a thing offered beside a version without it.
+        return '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+            . '<mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14">'
+            . '<p:transition spd="' . $spd . '" p14:dur="' . (int) $ms . '">' . $effect . '</p:transition></mc:Choice>'
+            . '<mc:Fallback>' . $plain . '</mc:Fallback></mc:AlternateContent>';
     }
 
     /** Derive PPTX transition speed (`spd`) from a duration in milliseconds. */
@@ -2116,7 +2128,7 @@ final class PptxWriter
             $rPr .= ' cap="' . $cell['caps'] . '"';
         }
         $rPr .= '>';
-        $rPr .= '<a:solidFill><a:srgbClr val="' . $cell['color'] . '"/></a:solidFill>';
+        $rPr .= '<a:solidFill>' . Color::srgb($cell['color'], $cell['colorAlpha'] ?? 100000) . '</a:solidFill>';
         if ($cell['fontFamily'] !== null) {
             $rPr .= '<a:latin typeface="' . Xml::attr((string) $cell['fontFamily']) . '"/>';
         }
@@ -2728,7 +2740,7 @@ final class PptxWriter
         $align = $this->alignToAlgn($style['align'] ?? 'left');
         // Unstyled text takes the theme's text colour, as fancy-slides draws it.
         // A fixed #0F172A here made every unstyled box invisible on a dark theme.
-        [$colorHex, ] = Color::parse((string) ($style['color'] ?? $this->deckTheme['colors']['text'] ?? '#0F172A'), '0F172A');
+        $color = Color::srgb(...Color::parse((string) ($style['color'] ?? $this->deckTheme['colors']['text'] ?? '#0F172A'), '0F172A'));
         $fontFamily = isset($style['fontFamily']) ? '<a:latin typeface="' . Xml::attr((string) $style['fontFamily']) . '"/>' : '';
         $anchor = match ($style['verticalAlign'] ?? 'top') {
             'middle' => 't="ctr"',
@@ -2782,10 +2794,10 @@ final class PptxWriter
             if ($renderRuns) {
                 $tokens = MarkdownInline::tokenize($body);
                 foreach ($tokens as $token) {
-                    $runs .= $this->buildRun($token['text'], $paragraphSz, $paragraphBold, $baseItalic, $baseUnderline, $colorHex, $fontFamily, $token['b'], $token['i'], $token['code'], $runExtra);
+                    $runs .= $this->buildRun($token['text'], $paragraphSz, $paragraphBold, $baseItalic, $baseUnderline, $color, $fontFamily, $token['b'], $token['i'], $token['code'], $runExtra);
                 }
             } else {
-                $runs = $this->buildRun($body, $paragraphSz, $paragraphBold, $baseItalic, $baseUnderline, $colorHex, $fontFamily, false, false, false, $runExtra);
+                $runs = $this->buildRun($body, $paragraphSz, $paragraphBold, $baseItalic, $baseUnderline, $color, $fontFamily, false, false, false, $runExtra);
             }
 
             $paragraphs .= '<a:p>' . $pPr . $runs . '</a:p>';
@@ -2813,21 +2825,20 @@ final class PptxWriter
      * base weight even when the surrounding text was non-bold; inline
      * `*italic*` is additive.
      */
-    private function buildRun(string $text, int $sz, string $baseBold, string $baseItalic, string $baseUnderline, string $colorHex, string $fontFamily, bool $bold, bool $italic, bool $code, string $extra = ''): string
+    private function buildRun(string $text, int $sz, string $baseBold, string $baseItalic, string $baseUnderline, string $color, string $fontFamily, bool $bold, bool $italic, bool $code, string $extra = ''): string
     {
         $b = $bold ? ' b="1"' : $baseBold;
         $i = ($italic ? ' i="1"' : '') ?: $baseItalic;
         $u = $baseUnderline;
-        $color = $colorHex;
         $family = $fontFamily;
 
         if ($code) {
             // Inline code: keep the run inline but switch font + tint.
-            $color = '8B5CF6';
+            $color = Color::srgb('8B5CF6');
             $family = '<a:latin typeface="' . Xml::attr($this->themeMono) . '"/>';
         }
 
-        $rPr = '<a:rPr lang="en-US" sz="' . $sz . '"' . $b . $i . $u . $extra . '><a:solidFill><a:srgbClr val="' . $color . '"/></a:solidFill>' . $family . '</a:rPr>';
+        $rPr = '<a:rPr lang="en-US" sz="' . $sz . '"' . $b . $i . $u . $extra . '><a:solidFill>' . $color . '</a:solidFill>' . $family . '</a:rPr>';
 
         return '<a:r>' . $rPr . '<a:t>' . Xml::text($text) . '</a:t></a:r>';
     }

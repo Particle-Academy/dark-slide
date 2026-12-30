@@ -304,7 +304,7 @@ final class TableReader
             'covered' => in_array(Drawing::attr($tc, 'hMerge'), ['1', 'true'], true) || in_array(Drawing::attr($tc, 'vMerge'), ['1', 'true'], true),
             'colSpan' => Drawing::number($tc, 'gridSpan') ?? 1,
             'rowSpan' => Drawing::number($tc, 'rowSpan') ?? 1,
-            'fill' => Drawing::color(Drawing::child($tcPr, 'solidFill')),
+            'fill' => Drawing::fill($tcPr),
             'color' => Drawing::color(Drawing::child($look, 'solidFill')),
             'bold' => Drawing::attr($look, 'b') === '1',
             'italic' => Drawing::attr($look, 'i') === '1',
@@ -343,10 +343,10 @@ final class TableReader
         if ($color === null || $width === null || $width === 0) {
             return null;
         }
-        $dash = Drawing::attr(Drawing::child($line, 'prstDash'), 'val');
+        $dash = Drawing::dash($line);
 
         // A table rule is solid, dashed or dotted; any other pattern is drawn solid.
-        return ['width' => Pixels::fromEmu($width, 4), 'color' => $color, ...(in_array($dash, ['dash', 'dot'], true) ? ['style' => $dash] : [])];
+        return ['width' => Pixels::fromEmu($width, 4), 'color' => $color, ...(in_array($dash, ['dashed', 'dotted', 'dot'], true) ? ['style' => $dash] : [])];
     }
 
     /**

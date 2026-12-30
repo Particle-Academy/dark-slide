@@ -70,6 +70,21 @@ final class Drawing
         return sprintf('rgba(%d,%d,%d,%s)', hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)), $fraction === '' ? '0' : '0.'.$fraction);
     }
 
+    /**
+     * What a shape, a text box or a table cell is filled with, as one colour: a
+     * gradient is its first stop and a pattern its foreground, because the deck
+     * has no other fill for them. Null when there is none, or none that can be
+     * read: a picture, or a colour that cannot be worked out.
+     */
+    public static function fill(?SimpleXMLElement $properties): ?string
+    {
+        return self::color(
+            self::child($properties, 'solidFill')
+            ?? self::child(self::child(self::child($properties, 'gradFill'), 'gsLst'), 'gs')
+            ?? self::child(self::child($properties, 'pattFill'), 'fgClr')
+        );
+    }
+
     /** The colour, only when it is opaque: for the places that cannot hold a see-through one. */
     public static function opaque(?SimpleXMLElement $solidFill): ?string
     {
@@ -78,12 +93,16 @@ final class Drawing
         return $color !== null && $color[0] === '#' ? $color : null;
     }
 
-    /** A line's dash name, or null for a solid line or a name DrawingML does not have. */
+    /**
+     * A line's dash: `dashed` and `dotted` for the two PowerPoint calls `dash`
+     * and `sysDot`, else its own name. Null for a solid line or a name DrawingML
+     * does not have.
+     */
     public static function dash(?SimpleXMLElement $line): ?string
     {
         $dash = self::attr(self::child($line, 'prstDash'), 'val');
 
-        return in_array($dash, self::DASHES, true) ? $dash : null;
+        return in_array($dash, self::DASHES, true) ? (['dash' => 'dashed', 'sysDot' => 'dotted'][$dash] ?? $dash) : null;
     }
 
     /**

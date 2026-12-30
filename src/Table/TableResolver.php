@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace DarkSlide\Table;
 
+use DarkSlide\Helpers\Color;
 use DarkSlide\Helpers\DesignUnits;
+use DarkSlide\Text\BoxDecoration;
 
 /**
  * Turns a loose agent-authored `table` element into a fully-resolved table,
@@ -436,6 +438,8 @@ final class TableResolver
         }
 
         $fill = $resolved['fill'] ?? null;
+        $color = $resolved['color'] ?? self::DEFAULT_BODY_COLOR;
+        [$hex, $alpha] = Color::parse(is_string($color) ? $color : null, '0F172A');
         $borders = self::resolveBorders($layers, $edges, $theme);
         $padding = self::resolvePadding($resolved['padding'] ?? null, $theme);
 
@@ -444,7 +448,9 @@ final class TableResolver
             'bold' => (bool) ($resolved['bold'] ?? false),
             'italic' => (bool) ($resolved['italic'] ?? false),
             'underline' => (bool) ($resolved['underline'] ?? false),
-            'color' => self::hex($resolved['color'] ?? self::DEFAULT_BODY_COLOR, '0F172A'),
+            'color' => $hex,
+            // Only on see-through words.
+            ...($alpha < 100000 ? ['colorAlpha' => $alpha] : []),
             'fill' => $fill === false || $fill === null || $fill === 'none' ? null : self::hex($fill, 'FFFFFF'),
             'align' => self::align($resolved['align'] ?? 'left'),
             'anchor' => self::anchor($resolved['anchor'] ?? 'middle'),
@@ -542,12 +548,12 @@ final class TableResolver
             return null;
         }
 
-        $style = (string) ($value['style'] ?? 'solid');
+        $style = BoxDecoration::dashName((string) ($value['style'] ?? 'solid'));
 
         return [
             'width' => $width,
             'color' => self::hex($value['color'] ?? self::DEFAULT_BORDER_COLOR, 'D9DEE4'),
-            'style' => in_array($style, ['solid', 'dash', 'dot'], true) ? $style : 'solid',
+            'style' => in_array($style, ['solid', 'dash', 'dot', 'sysDot'], true) ? $style : 'solid',
         ];
     }
 
@@ -700,7 +706,7 @@ final class TableResolver
 
     private static function hex(mixed $value, string $fallback): string
     {
-        return \DarkSlide\Helpers\Color::parse(is_string($value) ? $value : null, $fallback)[0];
+        return Color::parse(is_string($value) ? $value : null, $fallback)[0];
     }
 
     private static function align(mixed $value): string
