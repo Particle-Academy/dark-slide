@@ -102,6 +102,21 @@ final class PptxReader
     private array $currentSlideRels = [];
 
     /**
+     * What the current slide's colour names mean: its theme's colours, and its
+     * colour map. A chart on it uses them too.
+     *
+     * @var array{ThemeColors, array<string, string>}
+     */
+    private array $currentColors;
+
+    /**
+     * The same by layout part, so each master and theme is read once.
+     *
+     * @var array<string, array{ThemeColors, array<string, string>}>
+     */
+    private array $layoutColors = [];
+
+    /**
      * The mono typeface this deck was written with, read back from the theme's
      * `<a:extLst>`. Empty when the package does not record one — anything not
      * written by a current DarkSlide — in which case the name sniff below is
@@ -164,6 +179,7 @@ final class PptxReader
         // instance may be handed a second file.
         $this->slideNumber = 0;
         $this->slideFallbackIds = 0;
+        $this->layoutColors = [];
         $this->codeBudget = $this->limits['maxCodeCharacters'];
         $this->blankPoints = $this->limits['maxBlankChartPoints'];
 
@@ -219,9 +235,10 @@ final class PptxReader
         $this->monoTypeface = $this->readMonoTypeface($zip);
         $deck['theme'] += $this->readTheme($zip);
         $this->readSlideSize($zip);
-        // 16:9 at 10in is the default and says nothing; any other shape is part
-        // of the deck and comes back as its aspect ratio.
-        if ($this->slideWidthEmu !== Emu::DEFAULT_SLIDE_WIDTH || $this->slideHeightEmu !== Emu::DEFAULT_SLIDE_HEIGHT) {
+        // 16:9 is the default and says nothing, whatever its size: the writer's
+        // slide is 10in wide. Any other shape is part of the deck and comes back
+        // as its aspect ratio.
+        if ($this->writtenHeight() !== Emu::DEFAULT_SLIDE_HEIGHT) {
             // Always a float: `int / int` in PHP is an int when it divides
             // exactly, so a 2:1 slide read back as `2` and a 4:3 one as a float.
             $deck['theme']['aspectRatio'] = (float) $this->slideWidthEmu / $this->slideHeightEmu;
@@ -241,9 +258,11 @@ final class PptxReader
             }
             $slideRels = $this->part($zip, 'ppt/' . dirname($slideTarget) . '/_rels/' . basename($slideTarget) . '.rels') ?: '';
             $notes = $this->readNotesFor($zip, $slideRels);
-            $this->currentSlideRels = $this->parseSlideRels($slideRels, $slideTarget);
+            $this->currentSlideRels = $this->parseRels($slideRels, 'ppt/' . dirname($slideTarget));
             $this->slideNumber = $i + 1;
             $this->slideFallbackIds = 0;
+
+            $this->currentColors = $this->colorsOfLayout($zip);
 
             $slide = $this->parseSlide($slideXml, 'imported-slide-' . ($i + 1), $notes);
             $slide['layout'] = $this->layoutName($zip);
@@ -269,12 +288,13 @@ final class PptxReader
     }
 
     /**
-     * Parse a slide's `_rels/slideN.xml.rels` into a flat map keyed by rId.
-     * Targets are normalized to absolute paths in the zip ("ppt/media/imageN.png").
+     * Parse a part's `_rels/name.xml.rels` into a flat map keyed by rId. Targets
+     * are resolved from the part's folder, so in `ppt/slides`
+     * "../media/image1.png" is "ppt/media/image1.png".
      *
      * @return array<string, array{type: string, target: string, raw: string, external: bool}>
      */
-    private function parseSlideRels(string $relsXml, string $slideTargetRelative): array
+    private function parseRels(string $relsXml, string $folder): array
     {
         if ($relsXml === '') {
             return [];
@@ -290,15 +310,12 @@ final class PptxReader
         }
         $sx->registerXPathNamespace('r', $default);
 
-        // The slide lives at ppt/slides/slideN.xml; its rels resolve relative
-        // to ppt/slides/, so "../media/image1.png" → "ppt/media/image1.png".
-        $slideDirAbs = 'ppt/' . dirname($slideTargetRelative);
         $rels = [];
         foreach ($sx->xpath('//r:Relationship') ?: [] as $r) {
             $id = (string) $r['Id'];
             $type = (string) $r['Type'];
             $target = (string) $r['Target'];
-            $resolved = $this->resolveRelTarget($slideDirAbs, $target);
+            $resolved = $this->resolveRelTarget($folder, $target);
             $rels[$id] = ['type' => $type, 'target' => $resolved, 'raw' => $target, 'external' => (string) $r['TargetMode'] === 'External'];
         }
 
@@ -440,22 +457,74 @@ final class PptxReader
      */
     private function layoutName(SourceArchive $zip): string
     {
-        foreach ($this->currentSlideRels as $rel) {
-            if (! str_ends_with($rel['type'], '/slideLayout')) {
-                continue;
-            }
-            $xml = $this->part($zip, $rel['target']);
-            $sx = $xml === false ? false : PartXml::simple($xml);
-            if ($sx === false) {
-                break;
-            }
-            $sx->registerXPathNamespace('p', self::NS_P);
-            [$name, $type] = self::LAYOUTS[(string) ($sx->xpath('p:cSld')[0]['name'] ?? '')] ?? ['blank', ''];
+        $sx = $this->tree($zip, self::related($this->currentSlideRels, '/slideLayout'));
+        if ($sx === null) {
+            return 'blank';
+        }
+        $sx->registerXPathNamespace('p', self::NS_P);
+        [$name, $type] = self::LAYOUTS[(string) ($sx->xpath('p:cSld')[0]['name'] ?? '')] ?? ['blank', ''];
 
-            return $type === (string) $sx['type'] ? $name : 'blank';
+        return $type === (string) $sx['type'] ? $name : 'blank';
+    }
+
+    /**
+     * What colour names mean on a slide with the current one's layout: the
+     * colours of its master's theme, and the master's colour map unless the
+     * layout has its own.
+     *
+     * @return array{ThemeColors, array<string, string>}
+     */
+    private function colorsOfLayout(SourceArchive $zip): array
+    {
+        $layout = self::related($this->currentSlideRels, '/slideLayout');
+
+        return $this->layoutColors[$layout ?? ''] ??= (function () use ($zip, $layout): array {
+            $master = self::related($this->relsOf($zip, $layout), '/slideMaster');
+            $theme = self::related($this->relsOf($zip, $master), '/theme');
+            $map = self::mapOverride($this->tree($zip, $layout));
+            if ($map === null) {
+                $root = $this->tree($zip, $master);
+                $root?->registerXPathNamespace('p', self::NS_P);
+                $map = $root?->xpath('p:clrMap')[0] ?? null;
+            }
+
+            return [ThemeColors::of($this->tree($zip, $theme)), ThemeColors::map($map)];
+        })();
+    }
+
+    /** The colour map a slide or a layout has in place of its master's, or null. */
+    private static function mapOverride(?SimpleXMLElement $part): ?SimpleXMLElement
+    {
+        $part?->registerXPathNamespace('p', self::NS_P);
+
+        return Drawing::child($part?->xpath('p:clrMapOvr')[0] ?? null, 'overrideClrMapping');
+    }
+
+    /** The first part of this type among $rels, or null. */
+    private static function related(array $rels, string $type): ?string
+    {
+        foreach ($rels as $rel) {
+            if (str_ends_with($rel['type'], $type)) {
+                return $rel['target'];
+            }
         }
 
-        return 'blank';
+        return null;
+    }
+
+    /** @return array<string, array{type: string, target: string, raw: string, external: bool}> */
+    private function relsOf(SourceArchive $zip, ?string $part): array
+    {
+        return $part === null ? [] : $this->parseRels($this->part($zip, dirname($part) . '/_rels/' . basename($part) . '.rels') ?: '', dirname($part));
+    }
+
+    private function tree(SourceArchive $zip, ?string $part): ?SimpleXMLElement
+    {
+        $xml = $part === null ? false : $this->part($zip, $part);
+        // Compared, not `?:`: a root whose children are all in a namespace is falsy.
+        $sx = $xml === false ? false : PartXml::simple($xml);
+
+        return $sx === false ? null : $sx;
     }
 
     /**
@@ -653,6 +722,14 @@ final class PptxReader
         if ($sx === false) {
             return $slide;
         }
+        // Colours and lengths are made plain first, in the parsed slide itself, so
+        // nothing below has to know what a theme or a slide's width is.
+        $own = self::mapOverride($sx);
+        if ($own !== null) {
+            $this->currentColors[1] = ThemeColors::map($own);
+        }
+        $this->currentColors[0]->resolve($sx, $this->currentColors[1]);
+        SlideScale::apply($sx, $this->slideWidthEmu);
         $sx->registerXPathNamespace('p', self::NS_P);
         $sx->registerXPathNamespace('a', self::NS_A);
 
@@ -1323,6 +1400,8 @@ final class PptxReader
         }
         $sx->registerXPathNamespace('c', self::NS_C);
         $sx->registerXPathNamespace('a', self::NS_A);
+        $own = $sx->xpath('c:clrMapOvr')[0] ?? null;
+        $this->currentColors[0]->resolve($sx, $own !== null ? ThemeColors::map($own) : $this->currentColors[1]);
 
         $plot = null;
         $tag = '';
