@@ -171,11 +171,11 @@ at one defect.
 
 ### What's new in v0.5
 
-- **Element entrance animations**. Add `animation: { effect, trigger?, direction?, duration?, delay?, order? }` to any element (`effect`: `fade` / `fly-in` / `zoom` / `wipe`). Slides with animations emit a real `<p:timing>` tree: builds are sorted by `(order, index)` and grouped into click steps (`on-click` opens a step; `with-prev` / `after-prev` attach to it), mirroring fancy-slides' build sequencer. Each build targets its shape by the exact `<p:cNvPr id>` it was emitted with; animated shapes start hidden and reveal when their build fires. Elements without `animation` are unaffected.
+- **Element entrance animations**. Add `animation: { effect, trigger?, direction?, duration?, delay?, order? }` to any element (`effect`: `fade` / `fly-in` / `zoom` / `wipe`). `direction` is the side it comes from: `left` = from the left edge, `right` = from the right edge, `up` = from the bottom edge moving up, `down` = from the top edge moving down. The default is `left`. Slides with animations emit a real `<p:timing>` tree: builds are sorted by `(order, index)` and grouped into click steps (`on-click` opens a step; `with-prev` / `after-prev` attach to it), mirroring fancy-slides' build sequencer. Each build targets its shape by the exact `<p:cNvPr id>` it was emitted with; animated shapes start hidden and reveal when their build fires. Elements without `animation` are unaffected.
 
 ### What's new in v0.4
 
-- **Slide transitions**. Add `transition: { kind, duration?, direction? }` to a slide (`fade` / `slide` / `zoom`), or a deck-wide `theme.defaultTransition`.
+- **Slide transitions**. Add `transition: { kind, duration?, direction? }` to a slide (`fade` / `slide` / `zoom`), or a deck-wide `theme.defaultTransition`. `direction` means the same as for an animation; the default is `right`.
 - **Image fit + crop**. `fit` is honoured (`fill` / `cover` centre-crop / `contain` & `scale-down` letterbox) and an explicit `crop: {x,y,w,h}` maps to `<a:srcRect>`. Opt-in remote fetch via `Agent::write($deck, $path, ['allowHttpImages' => true])` (off by default).
 - **Native charts**. `chart` elements emit real `ppt/charts/chartN.xml` parts (no embedded workbook — literal caches) translated from an Apache ECharts-style `option`. Unsupported options fall back to a pre-rendered image or a titled placeholder.
 - **Theme + layouts**. `theme.colors` / `theme.fonts` map into the pptx clrScheme + fontScheme, and all 8 layouts ship as real `slideLayoutN.xml` parts so PowerPoint recognises each slide's layout role.

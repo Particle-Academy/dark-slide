@@ -904,17 +904,17 @@ final class PptxWriter
     }
 
     /**
-     * Map a deck transition direction to a drawingML push direction
-     * (`l` / `r` / `u` / `d`). Defaults to `l` (push from the right).
+     * Map a deck transition direction to a push direction (`l` / `r` / `u` /
+     * `d`). `dir` names the way the slide MOVES, the deck's left and right the
+     * side it comes from. Defaults to `l` (from the right).
      */
     private function transitionDirection(mixed $direction): string
     {
         return match (is_string($direction) ? strtolower($direction) : '') {
-            'left' => 'l',
-            'right' => 'r',
+            'left' => 'r',
             'up' => 'u',
             'down' => 'd',
-            default => 'l',
+            default => 'l', // right
         };
     }
 
@@ -1250,8 +1250,8 @@ final class PptxWriter
         // start it a half-slide off in the chosen direction.
         [$attr, $fromExpr, $toExpr] = match ($direction) {
             'right' => ['ppt_x', '1+#ppt_w/2', '#ppt_x'],
-            'up' => ['ppt_y', '0-#ppt_h/2', '#ppt_y'],
-            'down' => ['ppt_y', '1+#ppt_h/2', '#ppt_y'],
+            'up' => ['ppt_y', '1+#ppt_h/2', '#ppt_y'], // moving up, so from the bottom
+            'down' => ['ppt_y', '0-#ppt_h/2', '#ppt_y'],
             default => ['ppt_x', '0-#ppt_w/2', '#ppt_x'], // left
         };
 
@@ -1308,10 +1308,8 @@ final class PptxWriter
 
     /**
      * `wipe` entrance — a visibility set plus `<p:animEffect transition="in"
-     * filter="wipe(...)">` keyed to `direction`. PowerPoint's wipe filter
-     * names the edge the wipe travels FROM: a left-direction wipe reveals from
-     * the right edge inward, so we map the deck direction to the matching
-     * filter subtype. When `$paragraph` is set the effect is scoped to that
+     * filter="wipe(...)">` keyed to `direction`. The filter names the edge the
+     * wipe starts from, and up starts from the bottom edge. When `$paragraph` is set the effect is scoped to that
      * single `<a:p>` rather than the whole shape.
      */
     private function buildWipeEffect(int $spid, int $durationMs, string $direction, ?int $paragraph = null): string
@@ -1319,10 +1317,10 @@ final class PptxWriter
         $set = $this->buildVisibilitySet($spid, $paragraph);
 
         $filter = match ($direction) {
-            'right' => 'wipe(left)',
+            'right' => 'wipe(right)',
             'up' => 'wipe(down)',
             'down' => 'wipe(up)',
-            default => 'wipe(right)', // left
+            default => 'wipe(left)', // left
         };
 
         $id = $this->tnId++;

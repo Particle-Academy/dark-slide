@@ -87,7 +87,8 @@ final class SlideMotion
     /** @return array{kind: string, direction: string}|null */
     private static function push(string $dir): ?array
     {
-        $direction = ['' => 'left', 'l' => 'left', 'r' => 'right', 'u' => 'up', 'd' => 'down'][$dir] ?? null;
+        // It names the way the slide moves; left and right are where it comes from.
+        $direction = ['' => 'right', 'l' => 'right', 'r' => 'left', 'u' => 'up', 'd' => 'down'][$dir] ?? null;
 
         return $direction === null ? null : ['kind' => 'slide', 'direction' => $direction];
     }
@@ -434,10 +435,9 @@ final class SlideMotion
             return [null, null];
         }
         if ($filters !== []) {
-            // The filter names the edge the wipe starts from; the deck, the way
-            // it travels.
+            // The filter names the edge the wipe starts from; up is from the bottom.
             $direction = $moves === [] && count($filters) === 1
-                ? ['wipe(right)' => 'left', 'wipe(left)' => 'right', 'wipe(down)' => 'up', 'wipe(up)' => 'down'][$filters[0]] ?? null
+                ? ['wipe(left)' => 'left', 'wipe(right)' => 'right', 'wipe(down)' => 'up', 'wipe(up)' => 'down'][$filters[0]] ?? null
                 : null;
 
             return $direction === null ? [null, null] : ['wipe', $direction];
@@ -454,8 +454,8 @@ final class SlideMotion
         $direction = match ($moving) {
             ['ppt_x' => ['0-#ppt_w/2', '#ppt_x']] => 'left',
             ['ppt_x' => ['1+#ppt_w/2', '#ppt_x']] => 'right',
-            ['ppt_y' => ['0-#ppt_h/2', '#ppt_y']] => 'up',
-            ['ppt_y' => ['1+#ppt_h/2', '#ppt_y']] => 'down',
+            ['ppt_y' => ['1+#ppt_h/2', '#ppt_y']] => 'up',
+            ['ppt_y' => ['0-#ppt_h/2', '#ppt_y']] => 'down',
             default => null,
         };
 

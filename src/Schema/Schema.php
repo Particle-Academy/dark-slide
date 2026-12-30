@@ -62,6 +62,9 @@ final class Schema
     /** Slide transition kinds the writer recognises. Unknown kinds fall back to none. */
     public const SLIDE_TRANSITION_KINDS = ['none', 'fade', 'slide', 'zoom'];
 
+    /** What a `direction` means, for a slide transition and for a fly-in or wipe alike. */
+    public const DIRECTIONS_MEAN = 'The side it comes from: left = from the left edge, right = from the right edge, up = from the bottom edge moving up, down = from the top edge moving down. Left out, a slide comes from the right and an element from the left.';
+
     /** Directions accepted by directional transitions (slide/push). */
     public const SLIDE_TRANSITION_DIRECTIONS = ['left', 'right', 'up', 'down'];
 
@@ -187,7 +190,7 @@ final class Schema
                                 'properties' => [
                                     'kind' => ['type' => 'string', 'enum' => self::SLIDE_TRANSITION_KINDS],
                                     'duration' => ['type' => 'number'],
-                                    'direction' => ['type' => 'string', 'enum' => self::SLIDE_TRANSITION_DIRECTIONS],
+                                    'direction' => ['type' => 'string', 'enum' => self::SLIDE_TRANSITION_DIRECTIONS, 'description' => self::DIRECTIONS_MEAN],
                                 ],
                             ],
                             'notes' => ['type' => 'string', 'description' => 'Speaker notes (Markdown).'],
@@ -464,7 +467,7 @@ final class Schema
                     'properties' => [
                         'effect' => ['type' => 'string', 'enum' => self::ANIMATION_EFFECTS],
                         'trigger' => ['type' => 'string', 'enum' => self::ANIMATION_TRIGGERS],
-                        'direction' => ['type' => 'string', 'enum' => self::ANIMATION_DIRECTIONS],
+                        'direction' => ['type' => 'string', 'enum' => self::ANIMATION_DIRECTIONS, 'description' => self::DIRECTIONS_MEAN],
                         'duration' => ['type' => 'number'],
                         'delay' => ['type' => 'number'],
                         'order' => ['type' => 'number'],

@@ -76,7 +76,7 @@ it('emits a fade transition', function () {
 });
 
 it('emits a directional push for slide transitions', function () {
-    foreach (['left' => 'l', 'right' => 'r', 'up' => 'u', 'down' => 'd'] as $dir => $code) {
+    foreach (['left' => 'r', 'right' => 'l', 'up' => 'u', 'down' => 'd'] as $dir => $code) {
         $deck = v04Fixture();
         $deck['slides'][0]['transition'] = ['kind' => 'slide', 'direction' => $dir, 'duration' => 200];
         $xml = v04SlideXml($deck, 'ppt/slides/slide1.xml');
