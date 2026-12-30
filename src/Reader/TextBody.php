@@ -305,9 +305,11 @@ final class TextBody
             $pieces[] = ['text' => $run['text'], 'b' => $b, 'i' => $i, 'code' => $run['code']];
         }
         // A marker cannot stand beside a space, so the spaces at either end of a
-        // slanted stretch are left outside it. They look the same there.
-        $pieces = self::outside(self::joined($pieces), false);
-        $pieces = self::joined(self::outside($pieces, true));
+        // slanted or bold stretch are left outside it. They look the same there.
+        foreach (['i', 'b'] as $key) {
+            $pieces = self::outside(self::joined($pieces), $key, false);
+            $pieces = self::joined(self::outside($pieces, $key, true));
+        }
         // The space after `# ` belongs to the marker, however much there is.
         if ($prefix !== '' && $prefix[0] === '#') {
             $pieces[0]['text'] = ltrim($pieces[0]['text'], " \t");
@@ -332,28 +334,29 @@ final class TextBody
     }
 
     /**
-     * The runs with the spaces that start each slanted stretch (or end it) made
-     * upright.
+     * The runs with the spaces that start each stretch of $key, `b` or `i` (or
+     * end it), taken out of it.
      *
      * @param  list<array{text: string, b: bool, i: bool, code: bool}>  $runs
      * @return list<array{text: string, b: bool, i: bool, code: bool}>
      */
-    private static function outside(array $runs, bool $end): array
+    private static function outside(array $runs, string $key, bool $end): array
     {
         $out = [];
         $within = false;
         foreach ($end ? array_reverse($runs) : $runs as $run) {
-            if ($run['i'] && ! $within && ! $run['code']) {
-                $core = $end ? rtrim($run['text'], ' ') : ltrim($run['text'], ' ');
+            if ($run[$key] && ! $within && ! $run['code']) {
+                $core = $end ? rtrim($run['text'], " \t") : ltrim($run['text'], " \t");
                 if ($core !== $run['text']) {
-                    $out[] = ['text' => str_repeat(' ', strlen($run['text']) - strlen($core)), 'b' => $run['b'], 'i' => false, 'code' => false];
+                    $spaces = $end ? substr($run['text'], strlen($core)) : substr($run['text'], 0, strlen($run['text']) - strlen($core));
+                    $out[] = [...$run, 'text' => $spaces, $key => false];
                     $run['text'] = $core;
                 }
                 if ($core === '') {
                     continue;
                 }
             }
-            $within = $run['i'];
+            $within = $run[$key];
             $out[] = $run;
         }
 

@@ -53,6 +53,10 @@
 - An element whose name in the file is empty reads with a generated id, `imported-<slide>-<number>`, like one with no name. The PHP and Node packages gave it an empty `id`, which fancy-slides does not accept. Nothing to do.
 - **`fill: "transparent"` on a text box writes no fill.** It painted the box white. Nothing to do.
 - **The writer leaves out a link that `read()` would refuse.** Only `http`, `https`, `mailto`, `tel` and addresses without a scheme are written; the element is written without a link otherwise. If you link to anything else, use a page address instead.
+- **A star or underscore that marks nothing stays in the text.** `2 * 3` lost its
+  star and slanted what followed, and an unclosed `**` made the rest of the line
+  bold. Now a marker counts only when a partner further on ends it. As in CommonMark, except that `2*3*4` stays a product and `**Label: **value` is still bold. If you relied on an unclosed `**` making the rest of the line bold, close it.
+- Bold text that starts or ends with a space reads with the space outside the markers. It looks the same. Nothing to do.
 
 ## [0.23.1] - 2026-12-25
 

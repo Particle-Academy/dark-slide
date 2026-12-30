@@ -18,17 +18,21 @@ namespace DarkSlide\Helpers;
  *   `code`         — `code` flag (monospace + colored)
  *
  * Combinations are honored (`***bold italic***`, `**bold with `code` inside**`).
- * Unknown / unmatched markers fall through as literal text.
+ * A marker that does not start or end a span is literal text, so `2 * 3` keeps
+ * its star. Which ones do is CommonMark's rule: a span starts at a marker with
+ * something other than a space after it, ends at the same marker with something
+ * other than a space before it, and `_` does neither inside a word. Two things
+ * differ, both to do with what decks hold: `*` does not start a span right after
+ * a letter or a digit (`2*3*4` is a product), and a bold span may end after a
+ * space (`**Label: **value`).
  *
  * Backslash escapes follow CommonMark: a backslash before any ASCII
  * punctuation character makes that character literal and is removed; a
  * backslash before anything else is a literal backslash. Inside a code span
  * a backslash is always literal.
  *
- * Deliberately simple — no nested emphasis tracking beyond the bare
- * minimum the demo decks use. Block-level markdown (headings, lists,
- * blockquotes) is handled by the caller; this tokenizer only deals with
- * inline runs.
+ * Block-level markdown (headings, lists, blockquotes) is handled by the caller;
+ * this tokenizer only deals with inline runs.
  *
  * @phpstan-type InlineRun array{text: string, b: bool, i: bool, code: bool}
  */
@@ -41,24 +45,15 @@ final class MarkdownInline
      */
     public static function tokenize(string $text): array
     {
-        $runs = [];
-        $i = 0;
+        // Words, code spans and markers, in order. A marker counts for nothing
+        // (`turn` 0) until its partner is found.
+        $pieces = [];
+        $open = ['**' => [], '__' => [], '*' => [], '_' => []];
         $len = strlen($text);
         $buf = '';
-        $b = false;
-        $it = false;
-        $code = false;
-
-        $flush = function () use (&$buf, &$runs, &$b, &$it, &$code) {
-            if ($buf !== '') {
-                $runs[] = ['text' => $buf, 'b' => $b, 'i' => $it, 'code' => $code];
-                $buf = '';
-            }
-        };
-
+        $i = 0;
         while ($i < $len) {
             $c = $text[$i];
-            $next2 = substr($text, $i, 2);
 
             // CommonMark backslash escape: before ASCII punctuation the
             // backslash is dropped and the character is literal, so it can
@@ -73,70 +68,90 @@ final class MarkdownInline
                 continue;
             }
 
-            // Code spans win — they swallow markers literally.
-            if ($c === '`' && !$code) {
-                $flush();
+            // Code spans win: they swallow markers literally.
+            if ($c === '`') {
                 $end = strpos($text, '`', $i + 1);
                 if ($end === false) {
-                    // Unmatched — render the rest as plain.
-                    $buf .= substr($text, $i);
-                    $i = $len;
-                    continue;
+                    // Unmatched, so the rest is plain: a run of its own.
+                    $pieces[] = ['text' => $buf, 'code' => false, 'turn' => 0];
+                    $pieces[] = ['text' => '', 'code' => false, 'turn' => 0];
+                    $buf = substr($text, $i);
+                    break;
                 }
-                $codeText = substr($text, $i + 1, $end - $i - 1);
-                $runs[] = ['text' => $codeText, 'b' => $b, 'i' => $it, 'code' => true];
+                $pieces[] = ['text' => $buf, 'code' => false, 'turn' => 0];
+                $pieces[] = ['text' => substr($text, $i + 1, $end - $i - 1), 'code' => true, 'turn' => 0];
+                $buf = '';
                 $i = $end + 1;
                 continue;
             }
 
-            // Bold via ** or __
-            if ($next2 === '**' || $next2 === '__') {
-                $flush();
-                $b = !$b;
-                $i += 2;
+            if ($c !== '*' && $c !== '_') {
+                $buf .= $c;
+                $i++;
                 continue;
             }
 
-            // Italic via * or _ (but not ** / __, which we just consumed)
-            if (($c === '*' || $c === '_') && !$code) {
-                // Guard: don't treat _ inside snake_case as emphasis.
-                // Heuristic: only open / close italic when surrounded by
-                // word-boundary characters.
-                $prev = $i > 0 ? $text[$i - 1] : ' ';
-                $isWordChar = fn ($ch) => preg_match('/[a-zA-Z0-9_]/', $ch) === 1;
-                // Closing: after anything but a space. It used to need a letter
-                // or a digit, so `*really!*` and the end of `***both***` left
-                // their marker in the text and the slant ran on to the line's end.
-                if (!$it || $prev !== ' ') {
-                    if (!$it) {
-                        // Opening: require non-word before, word after.
-                        if (!$isWordChar($prev) || $prev === ' ') {
-                            $flush();
-                            $it = true;
-                            $i++;
-                            continue;
-                        }
-                    } else {
-                        // Closing: just close.
-                        $flush();
-                        $it = false;
-                        $i++;
-                        continue;
-                    }
-                }
+            $marker = ($text[$i + 1] ?? '') === $c ? $c . $c : $c;
+            $prev = $i > 0 ? $text[$i - 1] : ' ';
+            $i += strlen($marker);
+            $next = $text[$i] ?? ' ';
+            if ($buf !== '') {
+                $pieces[] = ['text' => $buf, 'code' => false, 'turn' => 0];
+                $buf = '';
             }
-
-            $buf .= $c;
-            $i++;
+            $at = count($pieces);
+            $turn = 0;
+            $from = array_key_last($open[$marker]);
+            if ($from !== null && $open[$marker][$from] < $at - 1
+                && ($marker !== $c || ! self::isSpace($prev))
+                && ($c !== '_' || ! self::isWordChar($next))) {
+                $pieces[$open[$marker][$from]]['turn'] = 1;
+                unset($open[$marker][$from]);
+                $turn = -1;
+            } elseif (! self::isSpace($next) && ($marker === '**' || ! self::isWordChar($prev))) {
+                $open[$marker][] = $at;
+            }
+            $pieces[] = ['text' => $marker, 'code' => false, 'turn' => $turn];
         }
+        $pieces[] = ['text' => $buf, 'code' => false, 'turn' => 0];
 
-        $flush();
-
-        if (empty($runs)) {
-            $runs[] = ['text' => '', 'b' => false, 'i' => false, 'code' => false];
+        $runs = [];
+        $bold = 0;
+        $italic = 0;
+        $buf = '';
+        foreach ($pieces as $piece) {
+            // (An empty piece ends the run before it.)
+            if (! $piece['code'] && $piece['turn'] === 0 && $piece['text'] !== '') {
+                $buf .= $piece['text'];
+                continue;
+            }
+            if ($buf !== '') {
+                $runs[] = ['text' => $buf, 'b' => $bold > 0, 'i' => $italic > 0, 'code' => false];
+                $buf = '';
+            }
+            if ($piece['code']) {
+                $runs[] = ['text' => $piece['text'], 'b' => $bold > 0, 'i' => $italic > 0, 'code' => true];
+            } elseif (strlen($piece['text']) === 2) {
+                $bold += $piece['turn'];
+            } else {
+                $italic += $piece['turn'];
+            }
+        }
+        if ($buf !== '' || $runs === []) {
+            $runs[] = ['text' => $buf, 'b' => $bold > 0, 'i' => $italic > 0, 'code' => false];
         }
 
         return $runs;
+    }
+
+    private static function isSpace(string $ch): bool
+    {
+        return $ch === ' ' || $ch === "\t";
+    }
+
+    private static function isWordChar(string $ch): bool
+    {
+        return preg_match('/[a-zA-Z0-9_]/', $ch) === 1;
     }
 
     /**
