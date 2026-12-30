@@ -85,4 +85,30 @@ final class Drawing
 
         return in_array($dash, self::DASHES, true) ? $dash : null;
     }
+
+    /**
+     * A text body's words without their looks: a line for each paragraph and
+     * break. A field is the text it shows. Nothing but empty lines is ''.
+     */
+    public static function text(?SimpleXMLElement $body): string
+    {
+        $lines = [];
+        foreach ($body?->children(self::NS_A) ?? [] as $p) {
+            if ($p->getName() !== 'p') {
+                continue;
+            }
+            $line = '';
+            foreach ($p->children(self::NS_A) as $child) {
+                if (in_array($child->getName(), ['r', 'fld'], true)) {
+                    $line .= (string) (self::child($child, 't') ?? '');
+                } elseif ($child->getName() === 'br') {
+                    $line .= "\n";
+                }
+            }
+            $lines[] = $line;
+        }
+        $text = implode("\n", $lines);
+
+        return trim($text, "\n") === '' ? '' : $text;
+    }
 }

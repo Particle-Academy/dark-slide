@@ -45,13 +45,13 @@ final class ReadBackPackage
                 . (isset($rel['mode']) ? ' TargetMode="' . $rel['mode'] . '"' : '') . '/>';
         }
 
-        return self::withParts(self::base(), [
+        return self::withParts(self::base(), ($case['parts'] ?? []) + [
             'ppt/slides/slide1.xml' => $slide,
             'ppt/slides/_rels/slide1.xml.rels' => static fn (string $old): string => str_replace('</Relationships>', $rels . '</Relationships>', $old),
         ] + array_combine(
             array_map(static fn (string $name): string => 'ppt/media/' . $name, array_keys($case['media'] ?? [])),
             array_map(static fn (string $b64): string => (string) base64_decode($b64, true), array_values($case['media'] ?? [])),
-        ) + ($case['parts'] ?? []));
+        ));
     }
 
     /** @param array<string, string|callable(string): string> $parts */

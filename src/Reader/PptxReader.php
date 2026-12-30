@@ -244,21 +244,19 @@ final class PptxReader
             $deck['theme']['aspectRatio'] = (float) $this->slideWidthEmu / $this->slideHeightEmu;
         }
 
-        // Walk the presentation rel list in order to find slide ids.
         $presentationRels = $this->part($zip, 'ppt/_rels/presentation.xml.rels');
         if ($presentationRels === false) {
             return $deck;
         }
-        $slideTargets = $this->extractSlideTargets($presentationRels);
 
-        foreach ($slideTargets as $i => $slideTarget) {
-            $slideXml = $this->part($zip, 'ppt/' . $slideTarget);
+        foreach ($this->slideParts($zip, $presentationRels) as $i => $slidePart) {
+            $slideXml = $this->part($zip, $slidePart);
             if ($slideXml === false) {
                 continue;
             }
-            $slideRels = $this->part($zip, 'ppt/' . dirname($slideTarget) . '/_rels/' . basename($slideTarget) . '.rels') ?: '';
-            $notes = $this->readNotesFor($zip, $slideRels);
-            $this->currentSlideRels = $this->parseRels($slideRels, 'ppt/' . dirname($slideTarget));
+            $slideRels = $this->part($zip, dirname($slidePart) . '/_rels/' . basename($slidePart) . '.rels') ?: '';
+            $notes = $this->readNotesFor($zip, $slideRels, dirname($slidePart));
+            $this->currentSlideRels = $this->parseRels($slideRels, dirname($slidePart));
             $this->slideNumber = $i + 1;
             $this->slideFallbackIds = 0;
 
@@ -340,28 +338,25 @@ final class PptxReader
     }
 
     /**
+     * The parts of the slides, in the order the deck shows them. One it does not
+     * list is not shown, and one listed twice is one slide. A file that lists none
+     * has them in the order its relationships name them.
+     *
      * @return list<string>
      */
-    private function extractSlideTargets(string $relsXml): array
+    private function slideParts(SourceArchive $zip, string $relsXml): array
     {
-        $targets = [];
-        $xml = PartXml::simple($relsXml);
-        if ($xml === false) {
-            return [];
-        }
-        $ns = $xml->getNamespaces(true);
-        $default = $ns[''] ?? null;
-        if ($default !== null) {
-            $xml->registerXPathNamespace('r', $default);
-            foreach ($xml->xpath('//r:Relationship') ?: [] as $r) {
-                $type = (string) $r['Type'];
-                if (str_ends_with($type, '/slide')) {
-                    $targets[] = (string) $r['Target'];
-                }
+        $rels = array_filter($this->parseRels($relsXml, 'ppt'), static fn (array $rel): bool => str_ends_with($rel['type'], '/slide'));
+        $presentation = PartXml::simple($this->part($zip, 'ppt/presentation.xml') ?: '');
+        $listed = [];
+        if ($presentation !== false) {
+            $presentation->registerXPathNamespace('p', self::NS_P);
+            foreach ($presentation->xpath('/p:presentation/p:sldIdLst/p:sldId') ?: [] as $slide) {
+                $listed[] = $rels[(string) $slide->attributes(self::NS_R)['id']]['target'] ?? null;
             }
         }
 
-        return $targets;
+        return array_values(array_unique($listed === [] ? array_column($rels, 'target') : array_filter($listed)));
     }
 
     /**
@@ -659,7 +654,7 @@ final class PptxReader
         return null;
     }
 
-    private function readNotesFor(SourceArchive $zip, string $slideRelsXml): ?string
+    private function readNotesFor(SourceArchive $zip, string $slideRelsXml, string $folder): ?string
     {
         if ($slideRelsXml === '') {
             return null;
@@ -676,8 +671,7 @@ final class PptxReader
         $sx->registerXPathNamespace('r', $default);
         foreach ($sx->xpath('//r:Relationship') ?: [] as $r) {
             if (str_ends_with((string) $r['Type'], '/notesSlide')) {
-                $target = (string) $r['Target'];
-                $notesXml = $this->part($zip, 'ppt/' . ltrim(str_replace('../', '', $target), '/'));
+                $notesXml = $this->part($zip, $this->resolveRelTarget($folder, (string) $r['Target']));
                 if ($notesXml === false) {
                     return null;
                 }
@@ -689,19 +683,26 @@ final class PptxReader
         return null;
     }
 
+    /**
+     * The words of a notes page, a line for each of its paragraphs and breaks.
+     * Its number, header, footer and date belong to the page, not to the notes.
+     */
     private function parseNotesText(string $xml): string
     {
         $sx = PartXml::simple($xml);
         if ($sx === false) {
             return '';
         }
-        $sx->registerXPathNamespace('a', self::NS_A);
-        $parts = [];
-        foreach ($sx->xpath('//a:t') ?: [] as $t) {
-            $parts[] = (string) $t;
+        $sx->registerXPathNamespace('p', self::NS_P);
+        $boxes = [];
+        foreach ($sx->xpath("//p:txBody[not(../p:nvSpPr/p:nvPr/p:ph[@type='sldNum' or @type='hdr' or @type='ftr' or @type='dt'])]") ?: [] as $body) {
+            $words = Drawing::text($body);
+            if ($words !== '') {
+                $boxes[] = $words;
+            }
         }
 
-        return implode("\n", $parts);
+        return implode("\n", $boxes);
     }
 
     /**
@@ -1238,9 +1239,10 @@ final class PptxReader
 
         // A shape with a label, when the file states all of the shape: that it is
         // not a text box, its outline and its paint. One that takes its paint from
-        // the theme, or has none, or fills a placeholder, reads as its words.
+        // the theme, or has none, or fills a placeholder, reads as its words. So
+        // does a rectangle with a theme style, because a text box holds all of it.
         if ($shape !== null && ! $isTextBox && isset($paint['fill'], $paint['stroke']) && [$paint['fill'], $paint['stroke']] !== ['transparent', 'transparent']
-            && ($sp->xpath('p:style') ?: []) === [] && ($sp->xpath('p:nvSpPr/p:nvPr/p:ph') ?: []) === []) {
+            && (! in_array($shapeKind, ['rect', 'rounded-rect'], true) || ($sp->xpath('p:style') ?: []) === []) && ($sp->xpath('p:nvSpPr/p:nvPr/p:ph') ?: []) === []) {
             // A label is centred unless it says otherwise, so it always says.
             $padding = TextBox::padding(Drawing::child($body, 'bodyPr'));
 

@@ -265,19 +265,17 @@ final class TableReader
      */
     private static function cell(SimpleXMLElement $tc): array
     {
-        $text = '';
+        $body = Drawing::child($tc, 'txBody');
+        $text = Drawing::text($body);
         $rPr = null;
         $end = null;
         $algn = null;
-        foreach (Drawing::child($tc, 'txBody')?->children(Drawing::NS_A) ?? [] as $p) {
+        foreach ($body?->children(Drawing::NS_A) ?? [] as $p) {
             if ($p->getName() !== 'p') {
                 continue;
             }
             $algn ??= Drawing::attr(Drawing::child($p, 'pPr'), 'algn');
             foreach ($p->children(Drawing::NS_A) as $child) {
-                if (in_array($child->getName(), ['r', 'fld'], true)) {
-                    $text .= (string) (Drawing::child($child, 't') ?? '');
-                }
                 if ($child->getName() === 'r') {
                     $rPr ??= Drawing::child($child, 'rPr');
                 } elseif ($child->getName() === 'endParaRPr') {
