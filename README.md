@@ -142,6 +142,14 @@ the plain text it was written as, and a `kpiBand` or `metadataGrid` as the table
 list, with the reason for each, is `notRecoverable` in
 `tests/fixtures/round-trip-cases.json`.
 
+**Files from other programs.** A deck states lengths on a canvas 1920 wide, so a
+length is read as its share of the slide it is on: 18pt on PowerPoint's 13.33 inch
+slide is `fontSize: 36`. The slide this package writes is always 10 inches wide, with
+the shape the deck has. Colours given by the theme's names read as the colours
+they stand for, with `lumMod`, `lumOff`, `tint`, `shade` and `alpha` applied. What a
+shape takes from a style, a placeholder or the master (its size of type, for one)
+is not looked up, and is left out.
+
 ### Reading is deterministic
 
 `Agent::read()` is a **pure function of its bytes.** The same `.pptx` read
