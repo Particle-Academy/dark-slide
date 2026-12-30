@@ -330,3 +330,12 @@ it('ignores byParagraph on non-text elements (whole-shape target)', function () 
     expect($xml)->not->toContain('<p:pRg');
     expect($xml)->toContain('<p:spTgt spid="2"/>');
 });
+
+it('states an exact transition time only when it is one PowerPoint accepts', function (int|float $duration, ?string $stated) {
+    $deck = animFixture();
+    $deck['slides'][0]['transition'] = ['kind' => 'fade', 'duration' => $duration];
+    $xml = animSlideXml($deck, 'ppt/slides/slide1.xml');
+
+    expect(preg_match('/p14:dur="([^"]*)"/', $xml, $m) === 1 ? $m[1] : null)->toBe($stated)
+        ->and($xml)->toContain('<p:transition');
+})->with([[0, '0'], [1234, '1234'], [2147483647, '2147483647'], [-1, null], [2147483648, null]]);

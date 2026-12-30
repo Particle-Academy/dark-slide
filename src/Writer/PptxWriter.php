@@ -1469,7 +1469,8 @@ final class PptxWriter
     private function parseGradient(string $css): ?string
     {
         $css = trim($css);
-        if (!preg_match('/^linear-gradient\((.+)\)\s*;?\s*$/i', $css, $m)) {
+        // Neither this nor the stop below may have two ways to share out one run of spaces: that is quadratic.
+        if (!preg_match('/^linear-gradient\((.+)\)\s*(?:;\s*)?$/i', $css, $m)) {
             return null;
         }
         $args = $m[1];
@@ -1496,7 +1497,7 @@ final class PptxWriter
         foreach ($parts as $i => $part) {
             $part = trim($part);
             // Pull off the trailing position (e.g. "50%" or "0.5"); the rest is the color.
-            if (preg_match('/^(.+?)\s+([0-9.]+%?)\s*$/', $part, $sm)) {
+            if (preg_match('/^(.*\S)\s+([0-9.]+%?)\s*$/', $part, $sm)) {
                 $colorStr = $sm[1];
                 $posStr = $sm[2];
                 if (str_ends_with($posStr, '%')) {

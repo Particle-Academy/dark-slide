@@ -373,9 +373,7 @@ final class PptxReader
             return '';
         }
 
-        return preg_match('/<ds:monoFont[^>]*typeface="([^"]*)"/', $xml, $m) === 1
-            ? html_entity_decode($m[1], ENT_QUOTES | ENT_XML1, 'UTF-8')
-            : '';
+        return html_entity_decode(RawPart::attribute($xml, 'ds:monoFont', 'typeface') ?? '', ENT_QUOTES | ENT_XML1, 'UTF-8');
     }
 
     /**
@@ -581,13 +579,14 @@ final class PptxReader
         $this->slideHeightEmu = Emu::DEFAULT_SLIDE_HEIGHT;
 
         $xml = $this->readablePart($zip, 'ppt/presentation.xml');
-        if ($xml === false || ! preg_match('/<p:sldSz\b[^>]*>/', $xml, $tag)) {
+        $tag = $xml === false ? null : RawPart::tag($xml, 'p:sldSz');
+        if ($tag === null) {
             return;
         }
-        if (preg_match('/\bcx="(\d+)"/', $tag[0], $cx) && (int) $cx[1] > 0) {
+        if (preg_match('/\bcx="(\d+)"/', $tag, $cx) && (int) $cx[1] > 0) {
             $this->slideWidthEmu = (int) $cx[1];
         }
-        if (preg_match('/\bcy="(\d+)"/', $tag[0], $cy) && (int) $cy[1] > 0) {
+        if (preg_match('/\bcy="(\d+)"/', $tag, $cy) && (int) $cy[1] > 0) {
             $this->slideHeightEmu = (int) $cy[1];
         }
     }
@@ -614,19 +613,17 @@ final class PptxReader
     private function readEmbeddedFonts(SourceArchive $zip): array
     {
         $xml = $this->readablePart($zip, 'ppt/presentation.xml');
-        if ($xml === false || ! preg_match('/<p:embeddedFontLst>(.*?)<\/p:embeddedFontLst>/s', $xml, $list)) {
-            return [];
-        }
+        $list = $xml === false ? '' : RawPart::between($xml, '<p:embeddedFontLst>', '</p:embeddedFontLst>')[0] ?? '';
 
         $fonts = [];
-        preg_match_all('/<p:embeddedFont>(.*?)<\/p:embeddedFont>/s', $list[1], $entries);
-        foreach ($entries[1] as $entry) {
-            if (! preg_match('/<p:font\b[^>]*\btypeface="([^"]*)"/', $entry, $face)) {
+        foreach (RawPart::between($list, '<p:embeddedFont>', '</p:embeddedFont>') as $entry) {
+            $face = RawPart::attribute($entry, 'p:font', 'typeface');
+            if ($face === null) {
                 continue;
             }
             preg_match_all('/<p:(regular|bold|italic|boldItalic)\b/', $entry, $variants);
             $fonts[] = [
-                'typeface' => html_entity_decode($face[1], ENT_QUOTES | ENT_XML1, 'UTF-8'),
+                'typeface' => html_entity_decode($face, ENT_QUOTES | ENT_XML1, 'UTF-8'),
                 'variants' => $variants[1],
             ];
         }

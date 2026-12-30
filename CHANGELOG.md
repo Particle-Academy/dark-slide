@@ -80,6 +80,13 @@
 - Fly-ins in files saved by LibreOffice are read. Nothing to do.
 - **A slide transition keeps its exact `duration`.** Only slow, medium or fast was written, so 2000 came back as 700 and 500 not at all. The time is now written the way PowerPoint 2010 and later do it, with the old speed beside it for programs that do not know it. Nothing to do.
 
+### Security
+
+- **A long run of spaces in a background gradient could keep the writer busy for a long
+  time.** A colour stop took quadratic time, about 7 seconds for 100 KB. Every version
+  from 0.3.0 to 0.23.1. It now takes a few milliseconds. The reader was not affected.
+  **What to do:** upgrade. No code changes, and the same files and decks give the same result.
+
 ## [0.23.1] - 2026-12-25
 
 ### Changed
