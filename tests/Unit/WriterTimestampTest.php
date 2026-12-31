@@ -79,6 +79,24 @@ it('is byte-stable across calls when the deck supplies its timestamps', function
     expect($writer->toBytes($deck))->toBe($writer->toBytes($deck));
 });
 
+it('pins the time of every zip entry instead of stamping the clock', function (): void {
+    // The byte comparison above only fails when its two calls straddle a zip
+    // time step (2 seconds), so the entry times are checked directly here.
+    $path = tempnam(sys_get_temp_dir(), 'ds');
+    file_put_contents($path, (new PptxWriter)->toBytes(deckWithMetadata()));
+    $zip = new ZipArchive;
+    $zip->open($path);
+    $times = [];
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $times[] = $zip->statIndex($i)['mtime'];
+    }
+    $zip->close();
+    @unlink($path);
+
+    expect(count($times))->toBeGreaterThan(20);
+    expect(array_values(array_unique($times)))->toBe([315619200]);
+});
+
 it('still writes a clock timestamp when the deck supplies none', function (): void {
     // Unchanged behaviour for every existing caller, which is what makes this
     // purely additive. Matched loosely on shape: asserting a value would be

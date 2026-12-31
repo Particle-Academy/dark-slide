@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A deck that supplies `metadata.created` and `metadata.modified` always gives the same bytes. The files
+  inside the `.pptx` still carried the time of writing, so two writes more than two seconds apart differed
+  although the contents were the same. **Consumer action:** none.
+
 ## [0.26.1] - 2026-12-31
 
 ### Fixed

@@ -90,6 +90,9 @@ final class PptxWriter
     /** The chart being written's own palette (ECharts option.color), or [] for the default. */
     private array $chartPalette = [];
 
+    /** 1980-01-02 UTC, as in last-word: the time every zip entry gets. */
+    private const FIXED_MTIME = 315619200;
+
     private const CHART_PALETTE = ['8B5CF6', 'EC4899', '06B6D4', 'F59E0B', '10B981', '3B82F6', 'EF4444', 'A855F7'];
 
     /** Counter for media file names. Reset per write(). */
@@ -304,6 +307,12 @@ final class PptxWriter
             // 8. Embedded fonts (only when the host supplied them).
             foreach ($fonts->parts as $font) {
                 $zip->addFromString($font['part'], $font['bytes']);
+            }
+
+            // ZipArchive stamps the clock on every entry. Pin it, so that one
+            // deck with its own timestamps always gives the same bytes.
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $zip->setMtimeIndex($i, self::FIXED_MTIME);
             }
 
             $zip->close();
