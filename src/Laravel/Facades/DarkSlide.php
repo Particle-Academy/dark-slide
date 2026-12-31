@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Facade;
  *
  * @method static array  validate(array $deck)
  * @method static array  validateAndRepair(array $deck)
- * @method static array  write(array $deck, string $path)
- * @method static string toBytes(array $deck)
+ * @method static array  write(array $deck, string $path, array $options = [])
+ * @method static string toBytes(array $deck, array $options = [])
  * @method static array  read(string $path)
  * @method static string describe(array $deck)
  * @method static array  jsonSchema()

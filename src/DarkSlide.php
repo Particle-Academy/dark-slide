@@ -17,7 +17,7 @@ use RuntimeException;
  */
 final class DarkSlide
 {
-    public const VERSION = '0.25.0';
+    public const VERSION = '0.26.0';
 
     /**
      * @param  string|null  $tempDir  Optional override for the temp directory used while
@@ -32,7 +32,7 @@ final class DarkSlide
      *                                 fetched and embedded. Off by default —
      *                                 fetching remote URLs is a security boundary.
      */
-    public function __construct(private ?string $tempDir = null, private bool $allowHttpImages = false)
+    public function __construct(private ?string $tempDir = null, private bool $allowHttpImages = false, private bool|string|array $allowLocalImages = false)
     {
     }
 
@@ -64,11 +64,11 @@ final class DarkSlide
      * @param  array<string, mixed>  $deck
      * @return array{path: string, bytes: int, slides: int}
      */
-    public function write(array $deck, string $path): array
+    public function write(array $deck, string $path, array $options = []): array
     {
         $this->throwIfInvalid($deck);
 
-        return (new PptxWriter($this->tempDir, $this->allowHttpImages))->write($deck, $path);
+        return (new PptxWriter($this->tempDir, $this->allowHttpImages, allowLocalImages: array_key_exists('allowLocalImages', $options) ? $options['allowLocalImages'] : $this->allowLocalImages))->write($deck, $path);
     }
 
     /**
@@ -76,11 +76,11 @@ final class DarkSlide
      *
      * @param  array<string, mixed>  $deck
      */
-    public function toBytes(array $deck): string
+    public function toBytes(array $deck, array $options = []): string
     {
         $this->throwIfInvalid($deck);
 
-        return (new PptxWriter($this->tempDir, $this->allowHttpImages))->toBytes($deck);
+        return (new PptxWriter($this->tempDir, $this->allowHttpImages, allowLocalImages: array_key_exists('allowLocalImages', $options) ? $options['allowLocalImages'] : $this->allowLocalImages))->toBytes($deck);
     }
 
     /**

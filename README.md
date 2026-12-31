@@ -1,20 +1,5 @@
 # DarkSlide
 
-## Source selection belongs to the host
-
-For PHP's `convertTemplate`, the app must pin `{"source":"bytes"}`
-when it passes user-supplied contents. A trusted local file may use
-`{"source":"path"}`; a missing explicit path is an error. Omission keeps legacy
-local guessing, but never selects a `scheme://` URL as a path. An upload or the
-model must never choose this setting. APIs that distinguish bytes from a path
-by their input type already avoid this guessing: pass bytes for contents.
-
-Host-supplied fonts use the same choice: pass `['source' => 'bytes']` with
-`fonts` to `write`, `toBytes` or `toStream`, or as the second argument of
-`Fonts\EmbeddedFonts::fromOptions`. It applies to every supplied font. To mix
-trusted local fonts and uploaded fonts, load the authorized local files in the
-app first and pass all fonts as bytes. Font options do not come from deck JSON.
-
 [![Fancified](art/fancified.svg)](https://particle.academy)
 
 PHP package for reading and writing presentation files (`.pptx`) from a
@@ -31,6 +16,41 @@ Google Slides, and LibreOffice Impress.
 > with install commands and docs, alongside the rest of the kit. How an agent
 > installs and uses this package is in [AGENTS.md](https://github.com/Particle-Academy/dark-slide/blob/main/AGENTS.md).
 <!-- fancy-agents-note:end -->
+
+## Pictures in a deck you did not write
+
+A deck is somebody's input, so a picture address in it opens no file and makes
+no request unless your app allows it. Pictures sent as `data:` addresses always
+work. If your decks name local pictures, say which folder they are in:
+
+```php
+Agent::toBytes($deck, ['allowLocalImages' => '/srv/app/pictures']);
+```
+
+- A list of folders works too. A relative name is looked up in the first one.
+- `..` and links are followed first, and the file must really be inside a folder
+  you named and be a PNG, JPEG, GIF, WebP or SVG picture.
+- `true` allows any local picture. Use it only for decks your own code writes.
+- `allowHttpImages` does the same for web addresses, and is off too.
+- A picture that is not allowed, not there or not a picture becomes an
+  `[image: …]` placeholder.
+
+Never let a model or an upload choose these options.
+
+## Source selection belongs to the host
+
+For PHP's `convertTemplate`, the app must pin `{"source":"bytes"}`
+when it passes user-supplied contents. A trusted local file may use
+`{"source":"path"}`; a missing explicit path is an error. Omission keeps legacy
+local guessing, but never selects a `scheme://` URL as a path. An upload or the
+model must never choose this setting. APIs that distinguish bytes from a path
+by their input type already avoid this guessing: pass bytes for contents.
+
+Host-supplied fonts use the same choice: pass `['source' => 'bytes']` with
+`fonts` to `write`, `toBytes` or `toStream`, or as the second argument of
+`Fonts\EmbeddedFonts::fromOptions`. It applies to every supplied font. To mix
+trusted local fonts and uploaded fonts, load the authorized local files in the
+app first and pass all fonts as bytes. Font options do not come from deck JSON.
 
 ## Why
 
@@ -136,7 +156,7 @@ stay as they are.
 | Element | Writer | Reader |
 |---|:-:|:-:|
 | text   | ✅ markdown spans + headings (`# / ## / ###`) | ✅ markdown spans, headings, bullets, spacing, box decoration |
-| image  | ✅ data URI + local path; `fit` (fill/cover/contain/scale-down) + `crop`; opt-in HTTP fetch | ✅ as data URI, with `fit`, `crop` and `alt` |
+| image  | ✅ data URI, local files and HTTP when the app allows them; `fit` (fill/cover/contain/scale-down) + `crop` | ✅ as data URI, with `fit`, `crop` and `alt` |
 | shape  | ✅ (rect, rounded-rect, ellipse, triangle, line, arrow) | ✅ with `radius`, stroke and label |
 | code   | ✅ syntax-highlighted runs (JS/TS, PHP, JSON, bash, CSS, Python, HTML) | ✅ as `code`; as text once somebody edited it |
 | table  | ✅ real `<a:tbl>` (header + striped body rows) | ✅ columns, rows, cell styles, borders and spans |

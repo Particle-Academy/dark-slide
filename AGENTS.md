@@ -1,20 +1,5 @@
 # Using particle-academy/dark-slide — guide for agents
 
-## Source selection belongs to the host
-
-For PHP's `convertTemplate`, the app must pin `{"source":"bytes"}`
-when it passes user-supplied contents. A trusted local file may use
-`{"source":"path"}`; a missing explicit path is an error. Omission keeps legacy
-local guessing, but never selects a `scheme://` URL as a path. An upload or the
-model must never choose this setting. APIs that distinguish bytes from a path
-by their input type already avoid this guessing: pass bytes for contents.
-
-Host-supplied fonts use the same choice: pass `['source' => 'bytes']` with
-`fonts` to `write`, `toBytes` or `toStream`, or as the second argument of
-`Fonts\EmbeddedFonts::fromOptions`. It applies to every supplied font. To mix
-trusted local fonts and uploaded fonts, load the authorized local files in the
-app first and pass all fonts as bytes. Font options do not come from deck JSON.
-
 How an agent installs and uses this package in a consumer app. What the package
 is, is in [README.md](./README.md). Notes for working ON this repo's code are in
 [CONTRIBUTING.md](./CONTRIBUTING.md).
@@ -57,6 +42,41 @@ return the twins).
 
 The deck schema mirrors `@particle-academy/fancy-slides`'s `Deck`, so an editor
 deck writes with no translation.
+
+## Pictures in a deck you did not write
+
+A deck is somebody's input, so a picture address in it opens no file and makes
+no request unless your app allows it. Pictures sent as `data:` addresses always
+work. If your decks name local pictures, say which folder they are in:
+
+```php
+Agent::toBytes($deck, ['allowLocalImages' => '/srv/app/pictures']);
+```
+
+- A list of folders works too. A relative name is looked up in the first one.
+- `..` and links are followed first, and the file must really be inside a folder
+  you named and be a PNG, JPEG, GIF, WebP or SVG picture.
+- `true` allows any local picture. Use it only for decks your own code writes.
+- `allowHttpImages` does the same for web addresses, and is off too.
+- A picture that is not allowed, not there or not a picture becomes an
+  `[image: …]` placeholder.
+
+Never let a model or an upload choose these options.
+
+## Source selection belongs to the host
+
+For PHP's `convertTemplate`, the app must pin `{"source":"bytes"}`
+when it passes user-supplied contents. A trusted local file may use
+`{"source":"path"}`; a missing explicit path is an error. Omission keeps legacy
+local guessing, but never selects a `scheme://` URL as a path. An upload or the
+model must never choose this setting. APIs that distinguish bytes from a path
+by their input type already avoid this guessing: pass bytes for contents.
+
+Host-supplied fonts use the same choice: pass `['source' => 'bytes']` with
+`fonts` to `write`, `toBytes` or `toStream`, or as the second argument of
+`Fonts\EmbeddedFonts::fromOptions`. It applies to every supplied font. To mix
+trusted local fonts and uploaded fonts, load the authorized local files in the
+app first and pass all fonts as bytes. Font options do not come from deck JSON.
 
 ## Traps
 

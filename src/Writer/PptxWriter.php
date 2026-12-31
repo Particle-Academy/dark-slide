@@ -165,7 +165,9 @@ final class PptxWriter
         private ?\DarkSlide\ChartRenderer $charts = null,
         private ?EmbeddedFonts $fonts = null,
         private int $maxLinkLength = Limits::CONTENT['maxLinkLength'],
+        private bool|string|array $allowLocalImages = false,
     ) {
+        \DarkSlide\Images\LocalImageSource::validate($allowLocalImages);
     }
 
     private function resolveTempDir(): string
@@ -3025,28 +3027,9 @@ final class PptxWriter
             return ['bytes' => $bytes, 'mime' => $mime];
         }
 
-        // file:// URL — read from disk.
-        if (str_starts_with($src, 'file://')) {
-            $path = substr($src, 7);
-            if (!is_file($path)) {
-                return null;
-            }
-            $bytes = file_get_contents($path);
-            if ($bytes === false) {
-                return null;
-            }
-
-            return ['bytes' => $bytes, 'mime' => $this->guessMimeFromPath($path)];
-        }
-
-        // Local path (no scheme).
-        if (!str_contains($src, '://') && is_file($src)) {
-            $bytes = file_get_contents($src);
-            if ($bytes === false) {
-                return null;
-            }
-
-            return ['bytes' => $bytes, 'mime' => $this->guessMimeFromPath($src)];
+        // Local pictures are a host capability, never granted by document data.
+        if (str_starts_with($src, 'file://') || ! str_contains($src, '://')) {
+            return \DarkSlide\Images\LocalImageSource::read($src, $this->allowLocalImages);
         }
 
         // http(s) URLs are fetched only when the caller opted in via the

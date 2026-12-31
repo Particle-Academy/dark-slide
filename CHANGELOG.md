@@ -2,8 +2,22 @@
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-31
+
 ### Security
 
+- **BREAKING: a picture in a deck no longer opens a local file unless your app allows it.** Until now the
+  writer read any path or `file://` address a deck named, whatever kind of file it was, and put its contents
+  in the presentation. Anybody who could send you a deck could read files your app can read.
+  **Update now if a user, a model or another program writes any part of your decks.** All earlier versions
+  are affected.
+  **Consumer action:** pictures sent as `data:` addresses need nothing. If your decks name local pictures,
+  say where they are: `Agent::toBytes($deck, ['allowLocalImages' => '/srv/app/pictures'])`, or a list of
+  folders. `write()`, `toStream()`, the `DarkSlide` class and its Laravel facade take it too. `true` allows
+  any local picture and is only for decks your own code writes. Only PNG, JPEG, GIF, WebP and SVG files are
+  embedded, known by their contents and not by their name.
+- **BREAKING: `LocalFileImageResolver` returns only pictures, and only from inside its folder.** `..` and
+  absolute paths used to lead out of it. Nothing to do if your pictures are in the folder you gave it.
 - For user-supplied contents, the app must select `source: "bytes"`; use `path`
   only for a trusted local file. The explicit mode never falls back to the
   other interpretation. Omitted source keeps local guessing, except scheme

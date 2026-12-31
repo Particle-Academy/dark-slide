@@ -181,6 +181,7 @@ final class Agent
             $charts instanceof ChartRenderer ? $charts : null,
             is_array($fonts) && $fonts !== [] ? EmbeddedFonts::fromOptions($fonts, array_intersect_key($options, ['source' => true])) : null,
             Limits::from($options)['maxLinkLength'],
+            array_key_exists('allowLocalImages', $options) ? $options['allowLocalImages'] : false,
         );
     }
 

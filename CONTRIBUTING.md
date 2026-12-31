@@ -257,6 +257,16 @@ else on it has a named id: `rIdImage1`, `rIdLink3`, `rIdChart1`. Files written
 before that gave a picture `rId1` too; the reader still opens them, because the
 later entry in the part wins (`relationship-ids.json` holds one).
 
+### 10. A deck opens no address by itself
+
+A deck is hostile input. Only `data:` pictures work unconditionally. A local file
+needs `allowLocalImages` and `http(s)` needs `allowHttpImages`, both from the
+caller. Local files go through `Images\LocalImageSource` and nowhere else: it
+follows links before it judges the folder, refuses names on other computers,
+embeds only bytes that are a picture, and gives one answer for "not allowed",
+"not there" and "not a picture". `tests/fixtures/local-image-policy.json` is
+shared with the Python package.
+
 ## What PPTX cannot express
 
 Worth knowing before designing around it:
