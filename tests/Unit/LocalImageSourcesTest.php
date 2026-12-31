@@ -201,7 +201,12 @@ namespace {
         LocalPictureIo::$networkBytes = $picture;
         LocalPictureIo::$fakeNetwork = true;
         try {
-            foreach (['//example.com/pictures/red.png', '\\\\example.com\\pictures\\red.png', 'file://example.com/pictures/red.png'] as $src) {
+            $names = ['//example.com/pictures/red.png', 'file://example.com/pictures/red.png'];
+            // Elsewhere a backslash is an ordinary letter in a file name, so this names nothing.
+            $backslashes = '\\\\example.com\\pictures\\red.png';
+            if (PHP_OS_FAMILY === 'Windows') $names[] = $backslashes;
+            else expect(localPictureMedia(Agent::toBytes(localPictureDeck($backslashes), ['allowLocalImages' => '//example.com/pictures'])))->toBe([]);
+            foreach ($names as $src) {
                 expect(localPictureMedia(Agent::toBytes(localPictureDeck($src), ['allowLocalImages' => true])))->toBe([]);
                 expect(localPictureMedia(Agent::toBytes(localPictureDeck($src), ['allowLocalImages' => '//example.com/pictures'])))->toBe([$picture]);
             }
