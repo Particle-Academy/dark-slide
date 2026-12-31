@@ -166,7 +166,7 @@ final class Agent
      * {@see EmbeddedFonts}. A font that cannot be embedded throws
      * {@see FontEmbeddingException} before anything is written.
      *
-     * @param  array{tempDir?: ?string, allowHttpImages?: bool, images?: ImageResolver, charts?: ChartRenderer, fonts?: array<string, array<string, string>>, limits?: array<string, int>}  $options
+     * @param  array{tempDir?: ?string, allowHttpImages?: bool, images?: ImageResolver, charts?: ChartRenderer, fonts?: array<string, array<string, string>>, source?: 'bytes'|'path', limits?: array<string, int>}  $options
      */
     private static function makeWriter(array $options): PptxWriter
     {
@@ -179,7 +179,7 @@ final class Agent
             (bool) ($options['allowHttpImages'] ?? false),
             $images instanceof ImageResolver ? $images : null,
             $charts instanceof ChartRenderer ? $charts : null,
-            is_array($fonts) && $fonts !== [] ? EmbeddedFonts::fromOptions($fonts) : null,
+            is_array($fonts) && $fonts !== [] ? EmbeddedFonts::fromOptions($fonts, array_intersect_key($options, ['source' => true])) : null,
             Limits::from($options)['maxLinkLength'],
         );
     }
@@ -214,7 +214,7 @@ final class Agent
      * Macro-enabled packages (.potm, .pptm) are refused, never converted, and
      * so are OpenDocument presentations: dark-slide does not read them.
      *
-     * @param  array{limits?: array<string, int>}  $options  see {@see Limits::ARCHIVE}
+     * @param  array{limits?: array<string, int>, source?: 'bytes'|'path'}  $options  see {@see Limits::ARCHIVE}
      *
      * @throws \DarkSlide\Exceptions\OfficeTemplateRefused
      * @throws \DarkSlide\Exceptions\ArchiveRefused
@@ -222,8 +222,8 @@ final class Agent
     public static function convertTemplate(string $bytesOrPath, ?string $to = null, array $options = []): string
     {
         $limits = Limits::archive(Limits::from($options));
-        // A NUL byte means bytes; so does anything too long to be a path.
-        $isPath = ! str_contains($bytesOrPath, "\0") && strlen($bytesOrPath) <= 4096 && is_file($bytesOrPath);
+        // Explicit bytes never probe the filesystem; omitted source keeps local guessing.
+        $isPath = \DarkSlide\Helpers\InputSource::isPath($bytesOrPath, $options);
         $bytes = $isPath ? \DarkSlide\Archive\SourceArchive::fromPath($bytesOrPath, $limits)->toBytes() : $bytesOrPath;
 
         return \DarkSlide\Archive\OfficeTemplate::convert($bytes, $to, $limits);

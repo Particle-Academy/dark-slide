@@ -19,7 +19,7 @@ namespace DarkSlide\Fonts;
  * the writer read a file.
  *
  * Each variant is a file path, or the font's bytes (a string containing a NUL
- * byte, which no path does). Variants are `regular`, `bold`, `italic` and
+ * byte, which no path does), unless the host explicitly selects bytes or path. Variants are `regular`, `bold`, `italic` and
  * `boldItalic`, the four slots PPTX has.
  *
  * ## Refused, all at once, never skipped
@@ -59,11 +59,13 @@ final class EmbeddedFonts
 
     /**
      * @param  array<string, array<string, string>>  $fonts  typeface => variant => path or bytes
+     * @param  array{source?: 'bytes'|'path'}  $options  host-selected input source
      *
      * @throws FontEmbeddingException
      */
-    public static function fromOptions(array $fonts): self
+    public static function fromOptions(array $fonts, array $options = []): self
     {
+        \DarkSlide\Helpers\InputSource::mode($options);
         $parts = [];
         $problems = [];
 
@@ -88,7 +90,7 @@ final class EmbeddedFonts
                     continue;
                 }
                 try {
-                    $font = TrueTypeFont::fromBytes(self::load($variants[$variant]));
+                    $font = TrueTypeFont::fromBytes(self::load($variants[$variant], $options));
                     self::assertEmbeddable($font, $typeface);
                     $parts[] = [
                         'typeface' => $typeface,
@@ -129,16 +131,25 @@ final class EmbeddedFonts
         return $grouped;
     }
 
-    private static function load(mixed $source): string
+    private static function load(mixed $source, array $options): string
     {
         if (! is_string($source) || $source === '') {
             throw new FontEmbeddingException('expected a file path or the font bytes');
         }
-        if (str_contains($source, "\0")) {
+        $mode = \DarkSlide\Helpers\InputSource::mode($options);
+        if ($mode === 'bytes' || ($mode === null && str_contains($source, "\0"))) {
             return $source;
         }
-        if (! is_file($source)) {
-            throw new FontEmbeddingException("no font file at {$source}");
+        try {
+            $isPath = \DarkSlide\Helpers\InputSource::isPath($source, $options);
+        } catch (\RuntimeException $error) {
+            throw new FontEmbeddingException('could not read the font source path', 0, $error);
+        }
+        if (! $isPath) {
+            if (! \DarkSlide\Helpers\InputSource::isScheme($source)) {
+                throw new FontEmbeddingException("no font file at {$source}");
+            }
+            throw new FontEmbeddingException('the font source is not a readable local file');
         }
         $bytes = file_get_contents($source);
         if ($bytes === false) {

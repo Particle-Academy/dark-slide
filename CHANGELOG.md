@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Security
+
+- For user-supplied contents, the app must select `source: "bytes"`; use `path`
+  only for a trusted local file. The explicit mode never falls back to the
+  other interpretation. Omitted source keeps local guessing, except scheme
+  URLs are never paths. Upgrade and pin the input mode at upload boundaries.
+- Host-font options accept the same source choice; apps supplying uploaded
+  fonts should select bytes for every supplied font.
+
 ## [0.25.0] - 2026-12-30
 
 ### Security

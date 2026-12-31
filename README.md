@@ -1,5 +1,20 @@
 # DarkSlide
 
+## Source selection belongs to the host
+
+For PHP's `convertTemplate`, the app must pin `{"source":"bytes"}`
+when it passes user-supplied contents. A trusted local file may use
+`{"source":"path"}`; a missing explicit path is an error. Omission keeps legacy
+local guessing, but never selects a `scheme://` URL as a path. An upload or the
+model must never choose this setting. APIs that distinguish bytes from a path
+by their input type already avoid this guessing: pass bytes for contents.
+
+Host-supplied fonts use the same choice: pass `['source' => 'bytes']` with
+`fonts` to `write`, `toBytes` or `toStream`, or as the second argument of
+`Fonts\EmbeddedFonts::fromOptions`. It applies to every supplied font. To mix
+trusted local fonts and uploaded fonts, load the authorized local files in the
+app first and pass all fonts as bytes. Font options do not come from deck JSON.
+
 [![Fancified](art/fancified.svg)](https://particle.academy)
 
 PHP package for reading and writing presentation files (`.pptx`) from a
