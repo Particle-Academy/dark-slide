@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Security
+
+- **BREAKING: a small hostile file can no longer keep a reader busy for minutes.** A file with more than 256
+  attributes on one XML element is refused with `ArchiveRefused`: `reason` is `archive_limit`, and the new
+  `limit`, `max` and `actual`, and the message, name the limit `maxAttributes`, its value and what the file
+  needs. A part in an encoding that these files do not use (UTF-7 or EBCDIC, say) is refused too, with the
+  reason `archive_unsupported`. Files from Office, LibreOffice and this package are far below the limit and
+  read as before.
+  **Consumer action:** none. If a file you trust is refused, raise the limit:
+  `Agent::read($file, ['limits' => ['maxAttributes' => 1000]])`. `convertTemplate()` takes it too.
+
 ## [0.24.0] - 2026-12-30
 
 ### Added

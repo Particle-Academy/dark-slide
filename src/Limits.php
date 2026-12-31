@@ -19,6 +19,8 @@ final class Limits
     public const ARCHIVE = [
         'maxArchiveBytes' => 67108864, 'maxEntries' => 16384, 'maxPartBytes' => 67108864,
         'maxExpandedBytes' => 268435456, 'maxCompressionRatio' => 1000,
+        // On one XML element, namespace declarations included.
+        'maxAttributes' => 256,
     ];
 
     /** Past any of these the thing it bounds is left out or read as something simpler; the rest is read. 0 allows none. */

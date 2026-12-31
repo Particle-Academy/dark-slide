@@ -1010,7 +1010,7 @@ final class PptxReader
         if ($this->currentZip === null) {
             return null;
         }
-        $bytes = $this->part($this->currentZip, $archivePath);
+        $bytes = $this->currentZip?->raw($archivePath) ?? false;
         if ($bytes === false) {
             return null;
         }
@@ -1282,7 +1282,7 @@ final class PptxReader
                 $dataUri = $this->readMediaAsDataUri($target);
                 if ($dataUri !== null) {
                     $src = $dataUri;
-                    $size = ImageFit::size((string) $this->part($this->currentZip, $target));
+                    $size = ImageFit::size((string) $this->currentZip->raw($target));
                 }
             }
         }

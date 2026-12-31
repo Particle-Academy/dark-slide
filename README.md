@@ -262,6 +262,7 @@ $deck = Agent::read('huge.pptx', ['limits' => ['maxArchiveBytes' => 200_000_000]
 | `maxPartBytes` | 67108864 | the file is refused: one part, expanded |
 | `maxExpandedBytes` | 268435456 | the file is refused: all parts, expanded |
 | `maxCompressionRatio` | 1000 | the file is refused: how much a part expands |
+| `maxAttributes` | 256 | the file is refused: attributes on one XML element |
 | `maxGroupDepth` | 32 | what is in a deeper group is left out |
 | `maxLinkLength` | 8192 | the link is left out, by the writer too |
 | `maxCodeCharacters` | 500000 | later code blocks in the file read as text |
@@ -270,7 +271,7 @@ $deck = Agent::read('huge.pptx', ['limits' => ['maxArchiveBytes' => 200_000_000]
 | `maxBlankChartPoints` | 100000 | points the file claims but does not hold are left out |
 | `maxAnimationDepth` | 4 | an effect nested deeper below its click is left out |
 
-Lengths of text are UTF-8 bytes. `convertTemplate()` takes the first five, and `write()` and `toBytes()`
+Lengths of text are UTF-8 bytes. `convertTemplate()` takes the first six, and `write()` and `toBytes()`
 take `maxLinkLength`. A name that is not in the table, or a value that is not a
 whole number, raises `ArchiveRefused` with the reason `archive_limits`.
 
