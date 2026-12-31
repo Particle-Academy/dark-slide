@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-30
+
 ### Security
 
 - **BREAKING: a small hostile file can no longer keep a reader busy for minutes.** A file with more than 256
