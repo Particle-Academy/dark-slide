@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-31
+
 ### Fixed
 
 - Reading slides that share notes or a chart parses each of those parts once
