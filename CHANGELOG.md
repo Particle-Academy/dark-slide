@@ -12,6 +12,13 @@
   read as before.
   **Consumer action:** none. If a file you trust is refused, raise the limit:
   `Agent::read($file, ['limits' => ['maxAttributes' => 1000]])`. `convertTemplate()` takes it too.
+- **BREAKING: a small hostile file can no longer keep a reader busy, second limit.** The namespace
+  declarations in scope, added up over the elements and attributes of a file, may be 250 million. Past that
+  the file is refused as above, with the limit `maxNamespaceLookups`. Files from Office, LibreOffice and this
+  package are far below it.
+  A layout, a master and a theme are parsed once however many slides use them.
+  **Consumer action:** none. If a file you trust is refused, raise the limit:
+  `Agent::read($file, ['limits' => ['maxNamespaceLookups' => 1_000_000_000]])`, wherever `maxAttributes` goes.
 
 ## [0.24.0] - 2026-12-30
 

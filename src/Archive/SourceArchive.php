@@ -16,11 +16,14 @@ final class SourceArchive
         private readonly array $parts,
         private readonly array $records = [],
         private readonly string $comment = '',
-        private readonly int $maxAttributes = 256,
+        private readonly array $limits = Limits::ARCHIVE,
     ) {}
 
     /** @var array<string, true> the parts {@see read()} has checked */
     private array $checked = [];
+
+    /** Their namespace lookups together. */
+    private int $lookups = 0;
 
     public static function fromPath(string $path, array $limits = []): self
     {
@@ -63,7 +66,7 @@ final class SourceArchive
         }
         [$records, $comment] = self::index($bytes, $limits);
 
-        return self::decode($bytes, $records, $comment, $limits['maxAttributes']);
+        return self::decode($bytes, $records, $comment, $limits);
     }
 
     private static function limits(array $limits): array
@@ -77,7 +80,7 @@ final class SourceArchive
         return $limits + Limits::ARCHIVE;
     }
 
-    private static function decode(string $bytes, array $records, string $comment, int $maxAttributes): self
+    private static function decode(string $bytes, array $records, string $comment, array $limits): self
     {
         $path = tempnam(sys_get_temp_dir(), 'office_source_');
         if ($path === false) {
@@ -106,7 +109,7 @@ final class SourceArchive
                 $parts[$record['name']] = $part;
             }
 
-            return new self($bytes, $parts, $records, $comment, $maxAttributes);
+            return new self($bytes, $parts, $records, $comment, $limits);
         } finally {
             if ($opened) {
                 $zip->close();
@@ -134,13 +137,17 @@ final class SourceArchive
     /**
      * A part to be parsed as XML, or null when there is none.
      *
-     * @throws ArchiveRefused when an element of it has more attributes than `maxAttributes`
+     * @param  bool  $again  whether its namespace lookups count each time it is read: for a part
+     *   that is parsed for each place that names it, and any number of them may
+     *
+     * @throws ArchiveRefused when an element of it has more attributes than `maxAttributes`, or
+     *   it takes the file past `maxNamespaceLookups`: {@see TagLimit}
      */
-    public function read(string $name): ?string
+    public function read(string $name, bool $again = false): ?string
     {
         $part = $this->parts[$name] ?? null;
-        if ($part !== null && ! isset($this->checked[$name])) {
-            TagLimit::check($part, $this->maxAttributes);
+        if ($part !== null && ($again || ! isset($this->checked[$name]))) {
+            $this->lookups = TagLimit::check($part, $this->limits['maxAttributes'], $this->limits['maxNamespaceLookups'], $this->lookups);
             $this->checked[$name] = true;
         }
 

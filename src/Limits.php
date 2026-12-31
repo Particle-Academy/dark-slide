@@ -21,6 +21,8 @@ final class Limits
         'maxExpandedBytes' => 268435456, 'maxCompressionRatio' => 1000,
         // On one XML element, namespace declarations included.
         'maxAttributes' => 256,
+        // The namespace declarations in scope, added up over the elements and attributes of a file.
+        'maxNamespaceLookups' => 250_000_000,
     ];
 
     /** Past any of these the thing it bounds is left out or read as something simpler; the rest is read. 0 allows none. */

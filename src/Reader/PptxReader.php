@@ -117,6 +117,17 @@ final class PptxReader
     private array $layoutColors = [];
 
     /**
+     * What else is read once however many slides or layouts name the part: the
+     * relationships of layouts and masters, the themes' colours, the masters'
+     * colour maps, and the names of the layouts.
+     *
+     * @var array{rels: array<string, array<string, array{type: string, target: string, raw: string, external: bool}>>, themes: array<string, ThemeColors>, maps: array<string, array<string, string>>, names: array<string, string>}
+     */
+    private array $shared = self::NOTHING_SHARED;
+
+    private const NOTHING_SHARED = ['rels' => [], 'themes' => [], 'maps' => [], 'names' => []];
+
+    /**
      * The mono typeface this deck was written with, read back from the theme's
      * `<a:extLst>`. Empty when the package does not record one — anything not
      * written by a current DarkSlide — in which case the name sniff below is
@@ -180,6 +191,7 @@ final class PptxReader
         $this->slideNumber = 0;
         $this->slideFallbackIds = 0;
         $this->layoutColors = [];
+        $this->shared = self::NOTHING_SHARED;
         $this->codeBudget = $this->limits['maxCodeCharacters'];
         $this->blankPoints = $this->limits['maxBlankChartPoints'];
 
@@ -206,9 +218,9 @@ final class PptxReader
         return $deck;
     }
 
-    private function part(SourceArchive $zip, string $name): string|false
+    private function part(SourceArchive $zip, string $name, bool $again = false): string|false
     {
-        return $zip->read($name) ?? false;
+        return $zip->read($name, $again) ?? false;
     }
 
     /** A part read with patterns rather than parsed, which the gate still has to pass. */
@@ -450,7 +462,13 @@ final class PptxReader
      */
     private function layoutName(SourceArchive $zip): string
     {
-        $sx = $this->tree($zip, self::related($this->currentSlideRels, '/slideLayout'));
+        $layout = self::related($this->currentSlideRels, '/slideLayout');
+
+        return $this->shared['names'][$layout ?? ''] ??= self::nameOfLayout($this->tree($zip, $layout));
+    }
+
+    private static function nameOfLayout(?SimpleXMLElement $sx): string
+    {
         if ($sx === null) {
             return 'blank';
         }
@@ -474,15 +492,21 @@ final class PptxReader
         return $this->layoutColors[$layout ?? ''] ??= (function () use ($zip, $layout): array {
             $master = self::related($this->relsOf($zip, $layout), '/slideMaster');
             $theme = self::related($this->relsOf($zip, $master), '/theme');
-            $map = self::mapOverride($this->tree($zip, $layout));
-            if ($map === null) {
-                $root = $this->tree($zip, $master);
-                $root?->registerXPathNamespace('p', self::NS_P);
-                $map = $root?->xpath('p:clrMap')[0] ?? null;
-            }
+            $own = self::mapOverride($this->tree($zip, $layout));
 
-            return [ThemeColors::of($this->tree($zip, $theme)), ThemeColors::map($map)];
+            return [
+                $this->shared['themes'][$theme ?? ''] ??= ThemeColors::of($this->tree($zip, $theme)),
+                $own !== null ? ThemeColors::map($own) : $this->shared['maps'][$master ?? ''] ??= self::mapOfMaster($this->tree($zip, $master)),
+            ];
         })();
+    }
+
+    /** @return array<string, string> */
+    private static function mapOfMaster(?SimpleXMLElement $master): array
+    {
+        $master?->registerXPathNamespace('p', self::NS_P);
+
+        return ThemeColors::map($master?->xpath('p:clrMap')[0] ?? null);
     }
 
     /** The colour map a slide or a layout has in place of its master's, or null. */
@@ -508,7 +532,7 @@ final class PptxReader
     /** @return array<string, array{type: string, target: string, raw: string, external: bool}> */
     private function relsOf(SourceArchive $zip, ?string $part): array
     {
-        return $part === null ? [] : $this->parseRels($this->part($zip, dirname($part) . '/_rels/' . basename($part) . '.rels') ?: '', dirname($part));
+        return $part === null ? [] : $this->shared['rels'][$part] ??= $this->parseRels($this->part($zip, dirname($part) . '/_rels/' . basename($part) . '.rels') ?: '', dirname($part));
     }
 
     private function tree(SourceArchive $zip, ?string $part): ?SimpleXMLElement
@@ -668,7 +692,7 @@ final class PptxReader
         $sx->registerXPathNamespace('r', $default);
         foreach ($sx->xpath('//r:Relationship') ?: [] as $r) {
             if (str_ends_with((string) $r['Type'], '/notesSlide')) {
-                $notesXml = $this->part($zip, $this->resolveRelTarget($folder, (string) $r['Target']));
+                $notesXml = $this->part($zip, $this->resolveRelTarget($folder, (string) $r['Target']), true);
                 if ($notesXml === false) {
                     return null;
                 }
@@ -1393,7 +1417,7 @@ final class PptxReader
         $ref = $gf->xpath('.//c:chart')[0] ?? null;
         $rid = $ref === null ? '' : (string) ($ref->attributes(self::NS_R)['id'] ?? '');
         $target = $this->currentSlideRels[$rid]['target'] ?? null;
-        $xml = $target !== null && $this->currentZip !== null ? $this->part($this->currentZip, $target) : false;
+        $xml = $target !== null && $this->currentZip !== null ? $this->part($this->currentZip, $target, true) : false;
         $sx = $xml === false ? false : PartXml::simple($xml);
         if ($sx === false) {
             return null;
