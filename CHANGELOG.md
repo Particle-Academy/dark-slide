@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Reading slides that share notes or a chart parses each of those parts once
+  per read. Slide-specific chart colours, returned data and read limits stay the
+  same. **Consumer action:** none.
+
 ## [0.26.0] - 2026-12-31
 
 ### Security

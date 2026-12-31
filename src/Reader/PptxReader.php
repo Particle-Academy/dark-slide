@@ -138,6 +138,12 @@ final class PptxReader
     /** Validated parts held during one read so parsePic can resolve media. */
     private ?SourceArchive $currentZip = null;
 
+    /** @var array<string, string> Notes text is independent of the slide that names it. */
+    private array $notesParts = [];
+
+    /** @var array<string, SimpleXMLElement|false> Pristine trees; colours are resolved only on clones. */
+    private array $chartParts = [];
+
 
     /**
      * The 1-based number of the slide being parsed, and how many fallback ids
@@ -192,6 +198,8 @@ final class PptxReader
         $this->slideFallbackIds = 0;
         $this->layoutColors = [];
         $this->shared = self::NOTHING_SHARED;
+        $this->notesParts = [];
+        $this->chartParts = [];
         $this->codeBudget = $this->limits['maxCodeCharacters'];
         $this->blankPoints = $this->limits['maxBlankChartPoints'];
 
@@ -213,6 +221,8 @@ final class PptxReader
             }
         } finally {
             $this->currentZip = null;
+            $this->notesParts = [];
+            $this->chartParts = [];
         }
 
         return $deck;
@@ -692,12 +702,14 @@ final class PptxReader
         $sx->registerXPathNamespace('r', $default);
         foreach ($sx->xpath('//r:Relationship') ?: [] as $r) {
             if (str_ends_with((string) $r['Type'], '/notesSlide')) {
-                $notesXml = $this->part($zip, $this->resolveRelTarget($folder, (string) $r['Target']), true);
+                $target = $this->resolveRelTarget($folder, (string) $r['Target']);
+                // Keep the per-reference archive charge, including on a cache hit.
+                $notesXml = $this->part($zip, $target, true);
                 if ($notesXml === false) {
                     return null;
                 }
 
-                return $this->parseNotesText($notesXml);
+                return $this->notesParts[$target] ??= $this->parseNotesText($notesXml);
             }
         }
 
@@ -1418,10 +1430,16 @@ final class PptxReader
         $rid = $ref === null ? '' : (string) ($ref->attributes(self::NS_R)['id'] ?? '');
         $target = $this->currentSlideRels[$rid]['target'] ?? null;
         $xml = $target !== null && $this->currentZip !== null ? $this->part($this->currentZip, $target, true) : false;
-        $sx = $xml === false ? false : PartXml::simple($xml);
-        if ($sx === false) {
+        if ($xml === false) {
             return null;
         }
+        $pristine = $this->chartParts[$target] ??= PartXml::simple($xml);
+        if ($pristine === false) {
+            return null;
+        }
+        // Theme resolution mutates the tree; a shared chart may have a different
+        // colour map on the next slide. Content budgets are also applied per use.
+        $sx = clone $pristine;
         $sx->registerXPathNamespace('c', self::NS_C);
         $sx->registerXPathNamespace('a', self::NS_A);
         $own = $sx->xpath('c:clrMapOvr')[0] ?? null;
