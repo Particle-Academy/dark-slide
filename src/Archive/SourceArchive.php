@@ -17,7 +17,14 @@ final class SourceArchive
         private readonly array $records = [],
         private readonly string $comment = '',
         private readonly array $limits = Limits::ARCHIVE,
-    ) {}
+    ) {
+        foreach ($parts as $part) $this->expandedBytes += strlen($part);
+    }
+
+    private int $expandedBytes = 0;
+
+    /** @var array<string, true> parts used as content, rather than borrowed metadata */
+    private array $contentUses = [];
 
     /** @var array<string, true> the parts {@see read()} has checked */
     private array $checked = [];
@@ -137,15 +144,15 @@ final class SourceArchive
     /**
      * A part to be parsed as XML, or null when there is none.
      *
-     * @param  bool  $again  whether its namespace lookups count each time it is read: for a part
-     *   that is parsed for each place that names it, and any number of them may
+     * @param  bool  $again  whether each content use counts toward the namespace and expanded-byte
+     *   budgets; the stored first use adds no byte charge
      *
      * @throws ArchiveRefused when an element of it has more attributes than `maxAttributes`, or
      *   it takes the file past `maxNamespaceLookups`: {@see TagLimit}
      */
     public function read(string $name, bool $again = false): ?string
     {
-        $part = $this->parts[$name] ?? null;
+        $part = $this->raw($name, $again);
         if ($part !== null && ($again || ! isset($this->checked[$name]))) {
             $this->lookups = TagLimit::check($part, $this->limits['maxAttributes'], $this->limits['maxNamespaceLookups'], $this->lookups);
             $this->checked[$name] = true;
@@ -155,9 +162,27 @@ final class SourceArchive
     }
 
     /** A part that nothing parses, such as a picture. */
-    public function raw(string $name): ?string
+    public function raw(string $name, bool $again = false): ?string
     {
-        return $this->parts[$name] ?? null;
+        $part = $this->parts[$name] ?? null;
+        if ($part !== null && $again) {
+            if (isset($this->contentUses[$name])) {
+                $this->repeatBytes(strlen($part));
+            }
+            $this->contentUses[$name] = true;
+        }
+
+        return $part;
+    }
+
+    /** Additional content derived from stored data shares the archive's expanded-byte budget. */
+    public function repeatBytes(int $bytes): void
+    {
+        $most = $this->limits['maxExpandedBytes'];
+        if ($bytes > $most - $this->expandedBytes) {
+            throw ArchiveRefused::overLimit('maxExpandedBytes', $most, $most === PHP_INT_MAX ? PHP_INT_MAX : $most + 1);
+        }
+        $this->expandedBytes += $bytes;
     }
 
     public function toBytes(): string

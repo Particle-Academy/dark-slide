@@ -2,11 +2,21 @@
 
 ## [Unreleased]
 
+### Security
+
+- A small crafted presentation could consume far more memory or time than
+  its size suggests. Additional content uses now share the existing
+  configurable expanded-byte budget, and sparse tables avoid unnecessary
+  work. Stored first uses remain unchanged. **Consumer action:** upgrade
+  if you read presentations from other people; raise a limit only for
+  trusted files after measuring them.
+
 ### Fixed
 
 - A deck that supplies `metadata.created` and `metadata.modified` always gives the same bytes. The files
   inside the `.pptx` still carried the time of writing, so two writes more than two seconds apart differed
   although the contents were the same. **Consumer action:** none.
+
 
 ## [0.26.1] - 2026-12-31
 

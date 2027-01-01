@@ -295,7 +295,7 @@ $deck = Agent::read('huge.pptx', ['limits' => ['maxArchiveBytes' => 200_000_000]
 | `maxArchiveBytes` | 67108864 | the file is refused: its size |
 | `maxEntries` | 16384 | the file is refused: how many parts it holds |
 | `maxPartBytes` | 67108864 | the file is refused: one part, expanded |
-| `maxExpandedBytes` | 268435456 | the file is refused: all parts, expanded |
+| `maxExpandedBytes` | 268435456 | the file is refused: stored expanded parts plus additional content uses and derived text beyond what its source stores |
 | `maxCompressionRatio` | 1000 | the file is refused: how much a part expands |
 | `maxAttributes` | 256 | the file is refused: attributes on one XML element |
 | `maxNamespaceLookups` | 250000000 | the file is refused: namespace declarations in scope, added up over its elements and attributes |
@@ -306,6 +306,12 @@ $deck = Agent::read('huge.pptx', ['limits' => ['maxArchiveBytes' => 200_000_000]
 | `maxCodeLanguageLength` | 64 | the code block reads as text |
 | `maxBlankChartPoints` | 100000 | points the file claims but does not hold are left out |
 | `maxAnimationDepth` | 4 | an effect nested deeper below its click is left out |
+
+The expanded-byte budget is shared across the whole file. A stored part
+counts once; additional uses as content (including media, notes and charts)
+count again. Borrowing cached layout, master or theme metadata adds no byte
+charge. Chart text derived beyond the text stored in that series shares
+the same budget. Counts start fresh for each read.
 
 Lengths of text are UTF-8 bytes. `convertTemplate()` takes the first seven, and `write()` and `toBytes()`
 take `maxLinkLength`. A name that is not in the table, or a value that is not a

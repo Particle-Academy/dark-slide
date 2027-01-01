@@ -1046,7 +1046,7 @@ final class PptxReader
         if ($this->currentZip === null) {
             return null;
         }
-        $bytes = $this->currentZip?->raw($archivePath) ?? false;
+        $bytes = $this->currentZip?->raw($archivePath, true) ?? false;
         if ($bytes === false) {
             return null;
         }
@@ -1525,7 +1525,15 @@ final class PptxReader
                     }
                 }
                 $data = [];
-                foreach ($this->chartPoints($ser, 'c:val') as $i => $v) {
+                $values = $this->chartPoints($ser, 'c:val');
+                if ($type === 'pie') {
+                    $needed = 0;
+                    foreach ($values as $i => $_) $needed += strlen($categories[$i] ?? '');
+                    $cat = $ser->xpath('c:cat')[0] ?? null;
+                    $stored = $cat === null ? 0 : strlen(dom_import_simplexml($cat)?->textContent ?? '');
+                    $this->currentZip?->repeatBytes(max(0, $needed - $stored));
+                }
+                foreach ($values as $i => $v) {
                     $value = (float) $v;
                     if ($type === 'pie') {
                         $point = ['name' => $categories[$i] ?? '', 'value' => $value];

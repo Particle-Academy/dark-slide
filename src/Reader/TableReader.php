@@ -193,11 +193,9 @@ final class TableReader
         foreach ($body as $r => $row) {
             $band = $r % 2 === 1 ? $stripe : null;
             $data = [];
-            foreach ($columns as $i => $column) {
-                $cell = $row[$i] ?? null;
-                if ($cell === null) {
-                    continue;
-                }
+            foreach ($row as $i => $cell) {
+                if ($i >= $columnCount) break;
+                $column = $columns[$i];
                 if ($cell['covered']) {
                     $data[$column['key']] = '';
                     continue;
