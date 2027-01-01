@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace DarkSlide\Writer;
 
+use DarkSlide\ChartRenderer;
 use DarkSlide\Helpers\ChartTranslator;
 use DarkSlide\Helpers\Color;
 use DarkSlide\Helpers\Emu;
 use DarkSlide\Helpers\MarkdownInline;
 use DarkSlide\Helpers\SyntaxHighlighter;
 use DarkSlide\Helpers\Xml;
+use DarkSlide\ImageResolver;
+use DarkSlide\Images\LocalImageSource;
 use DarkSlide\Schema\Schema;
 use RuntimeException;
 use ZipArchive;
@@ -108,16 +111,16 @@ final class PptxWriter
      *                                 remote URLs is a security boundary the
      *                                 caller must opt into.
      * @param  bool|string|list<string>  $allowLocalImages  Trusted local picture folders,
-     *                                 false by default; true trusts all local folders.
+     *                                                      false by default; true trusts all local folders.
      */
     public function __construct(
         private ?string $tempDir = null,
         private bool $allowHttpImages = false,
-        private ?\DarkSlide\ImageResolver $images = null,
-        private ?\DarkSlide\ChartRenderer $charts = null,
+        private ?ImageResolver $images = null,
+        private ?ChartRenderer $charts = null,
         private bool|string|array $allowLocalImages = false,
     ) {
-        \DarkSlide\Images\LocalImageSource::validate($allowLocalImages);
+        LocalImageSource::validate($allowLocalImages);
     }
 
     private function resolveTempDir(): string
@@ -137,7 +140,7 @@ final class PptxWriter
     {
         $bytes = $this->toBytes($deck);
         $dir = dirname($path);
-        if (!is_dir($dir) && !mkdir($dir, 0777, true) && !is_dir($dir)) {
+        if (! is_dir($dir) && ! mkdir($dir, 0777, true) && ! is_dir($dir)) {
             throw new RuntimeException("Could not create directory: {$dir}");
         }
         $ok = file_put_contents($path, $bytes);
@@ -178,14 +181,14 @@ final class PptxWriter
         // but is overridable via the constructor for hosts where that
         // path isn't writable.
         $base = $this->resolveTempDir();
-        $tmpDir = $base . DIRECTORY_SEPARATOR . 'dark-slide-' . bin2hex(random_bytes(8));
-        if (!is_dir($tmpDir) && !@mkdir($tmpDir, 0700, true) && !is_dir($tmpDir)) {
+        $tmpDir = $base.DIRECTORY_SEPARATOR.'dark-slide-'.bin2hex(random_bytes(8));
+        if (! is_dir($tmpDir) && ! @mkdir($tmpDir, 0700, true) && ! is_dir($tmpDir)) {
             throw new RuntimeException("Could not allocate temp dir for PPTX archive at: {$tmpDir}. Override the temp directory by passing it to the PptxWriter constructor.");
         }
-        $tmp = $tmpDir . DIRECTORY_SEPARATOR . 'deck.pptx';
+        $tmp = $tmpDir.DIRECTORY_SEPARATOR.'deck.pptx';
 
         try {
-            $zip = new ZipArchive();
+            $zip = new ZipArchive;
             if ($zip->open($tmp, ZipArchive::OVERWRITE | ZipArchive::CREATE) !== true) {
                 throw new RuntimeException('Could not open zip archive for writing.');
             }
@@ -197,7 +200,7 @@ final class PptxWriter
             foreach ($slides as $i => $slide) {
                 $oneBased = $i + 1;
                 $slidesXml[$oneBased] = $this->buildSlideXml($slide, $oneBased, $deck);
-                if (!empty($slide['notes'])) {
+                if (! empty($slide['notes'])) {
                     $notesSlidesXml[$oneBased] = $this->buildNotesSlideXml($slide, $oneBased);
                 }
             }
@@ -269,57 +272,57 @@ final class PptxWriter
     {
         $slideOverrides = '';
         for ($i = 1; $i <= $slideCount; $i++) {
-            $slideOverrides .= '<Override PartName="/ppt/slides/slide' . $i . '.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>';
+            $slideOverrides .= '<Override PartName="/ppt/slides/slide'.$i.'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>';
         }
         $layoutOverrides = '';
         foreach (self::LAYOUT_ORDER as $idx => $_) {
             $n = $idx + 1;
-            $layoutOverrides .= '<Override PartName="/ppt/slideLayouts/slideLayout' . $n . '.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>';
+            $layoutOverrides .= '<Override PartName="/ppt/slideLayouts/slideLayout'.$n.'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>';
         }
         $notesOverrides = '';
         foreach ($notesSlideIds as $i) {
-            $notesOverrides .= '<Override PartName="/ppt/notesSlides/notesSlide' . $i . '.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>';
+            $notesOverrides .= '<Override PartName="/ppt/notesSlides/notesSlide'.$i.'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>';
         }
         $chartOverrides = '';
         foreach ($chartParts as $archivePath) {
-            $chartOverrides .= '<Override PartName="/' . $archivePath . '" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>';
+            $chartOverrides .= '<Override PartName="/'.$archivePath.'" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>';
         }
 
         // Extension defaults — covers our embedded image media. PNG / JPEG
         // are the common cases; SVG and GIF are added defensively for
         // agent-emitted decks that reference data URIs of those types.
         $extensionDefaults = '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            . '<Default Extension="xml" ContentType="application/xml"/>'
-            . '<Default Extension="png" ContentType="image/png"/>'
-            . '<Default Extension="jpg" ContentType="image/jpeg"/>'
-            . '<Default Extension="jpeg" ContentType="image/jpeg"/>'
-            . '<Default Extension="gif" ContentType="image/gif"/>'
-            . '<Default Extension="svg" ContentType="image/svg+xml"/>'
-            . '<Default Extension="webp" ContentType="image/webp"/>';
+            .'<Default Extension="xml" ContentType="application/xml"/>'
+            .'<Default Extension="png" ContentType="image/png"/>'
+            .'<Default Extension="jpg" ContentType="image/jpeg"/>'
+            .'<Default Extension="jpeg" ContentType="image/jpeg"/>'
+            .'<Default Extension="gif" ContentType="image/gif"/>'
+            .'<Default Extension="svg" ContentType="image/svg+xml"/>'
+            .'<Default Extension="webp" ContentType="image/webp"/>';
 
         return Xml::declaration()
-            . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            . $extensionDefaults
-            . '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
-            . '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>'
-            . $layoutOverrides
-            . '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>'
-            . $slideOverrides
-            . $notesOverrides
-            . $chartOverrides
-            . '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
-            . '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'
-            . '</Types>';
+            .'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            .$extensionDefaults
+            .'<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+            .'<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>'
+            .$layoutOverrides
+            .'<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>'
+            .$slideOverrides
+            .$notesOverrides
+            .$chartOverrides
+            .'<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+            .'<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'
+            .'</Types>';
     }
 
     private function buildTopRels(): string
     {
         return Xml::declaration()
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>'
-            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>'
-            . '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>'
-            . '</Relationships>';
+            .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            .'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>'
+            .'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>'
+            .'<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>'
+            .'</Relationships>';
     }
 
     /** @param array<string, mixed> $deck */
@@ -330,23 +333,23 @@ final class PptxWriter
         $now = gmdate('Y-m-d\TH:i:s\Z');
 
         return Xml::declaration()
-            . '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-            . "<dc:title>{$title}</dc:title>"
-            . "<dc:creator>{$author}</dc:creator>"
-            . "<cp:lastModifiedBy>{$author}</cp:lastModifiedBy>"
-            . "<dcterms:created xsi:type=\"dcterms:W3CDTF\">{$now}</dcterms:created>"
-            . "<dcterms:modified xsi:type=\"dcterms:W3CDTF\">{$now}</dcterms:modified>"
-            . '</cp:coreProperties>';
+            .'<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+            ."<dc:title>{$title}</dc:title>"
+            ."<dc:creator>{$author}</dc:creator>"
+            ."<cp:lastModifiedBy>{$author}</cp:lastModifiedBy>"
+            ."<dcterms:created xsi:type=\"dcterms:W3CDTF\">{$now}</dcterms:created>"
+            ."<dcterms:modified xsi:type=\"dcterms:W3CDTF\">{$now}</dcterms:modified>"
+            .'</cp:coreProperties>';
     }
 
     private function buildAppProps(int $slideCount): string
     {
         return Xml::declaration()
-            . '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
-            . '<Application>DarkSlide</Application>'
-            . '<AppVersion>0.4.0</AppVersion>'
-            . "<Slides>{$slideCount}</Slides>"
-            . '</Properties>';
+            .'<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
+            .'<Application>DarkSlide</Application>'
+            .'<AppVersion>0.4.0</AppVersion>'
+            ."<Slides>{$slideCount}</Slides>"
+            .'</Properties>';
     }
 
     // ─── presentation.xml ──────────────────────────────────────────────────
@@ -357,34 +360,34 @@ final class PptxWriter
         for ($i = 1; $i <= $slideCount; $i++) {
             // Slide ids must be >= 256. We start at 256 and increment.
             $id = 256 + ($i - 1);
-            $sldIdLst .= '<p:sldId id="' . $id . '" r:id="rId' . ($i + 1) . '"/>';
+            $sldIdLst .= '<p:sldId id="'.$id.'" r:id="rId'.($i + 1).'"/>';
         }
-        $slideMasterRid = 'rId' . ($slideCount + 2);
+        $slideMasterRid = 'rId'.($slideCount + 2);
 
         return Xml::declaration()
-            . '<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-            . 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
-            . 'saveSubsetFonts="1">'
-            . '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="' . $slideMasterRid . '"/></p:sldMasterIdLst>'
-            . '<p:sldIdLst>' . $sldIdLst . '</p:sldIdLst>'
-            . '<p:sldSz cx="' . Emu::DEFAULT_SLIDE_WIDTH . '" cy="' . Emu::DEFAULT_SLIDE_HEIGHT . '" type="screen16x9"/>'
-            . '<p:notesSz cx="' . Emu::DEFAULT_SLIDE_HEIGHT . '" cy="' . Emu::DEFAULT_SLIDE_WIDTH . '"/>'
-            . '</p:presentation>';
+            .'<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            .'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+            .'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+            .'saveSubsetFonts="1">'
+            .'<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="'.$slideMasterRid.'"/></p:sldMasterIdLst>'
+            .'<p:sldIdLst>'.$sldIdLst.'</p:sldIdLst>'
+            .'<p:sldSz cx="'.Emu::DEFAULT_SLIDE_WIDTH.'" cy="'.Emu::DEFAULT_SLIDE_HEIGHT.'" type="screen16x9"/>'
+            .'<p:notesSz cx="'.Emu::DEFAULT_SLIDE_HEIGHT.'" cy="'.Emu::DEFAULT_SLIDE_WIDTH.'"/>'
+            .'</p:presentation>';
     }
 
     private function buildPresentationRels(int $slideCount): string
     {
         $rels = '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>';
         for ($i = 1; $i <= $slideCount; $i++) {
-            $rels .= '<Relationship Id="rId' . ($i + 1) . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide' . $i . '.xml"/>';
+            $rels .= '<Relationship Id="rId'.($i + 1).'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide'.$i.'.xml"/>';
         }
-        $rels .= '<Relationship Id="rId' . ($slideCount + 2) . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>';
+        $rels .= '<Relationship Id="rId'.($slideCount + 2).'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>';
 
         return Xml::declaration()
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . $rels
-            . '</Relationships>';
+            .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            .$rels
+            .'</Relationships>';
     }
 
     // ─── theme / master / layout (single set, reused across all slides) ───
@@ -393,14 +396,14 @@ final class PptxWriter
     private function buildTheme(array $deck): string
     {
         $colors = (array) ($deck['theme']['colors'] ?? []);
-        [$bg, ] = Color::parse($colors['background'] ?? '#FFFFFF', 'FFFFFF');
-        [$text, ] = Color::parse($colors['text'] ?? '#0F172A', '0F172A');
-        [$accent, ] = Color::parse($colors['accent'] ?? '#8B5CF6', '8B5CF6');
+        [$bg] = Color::parse($colors['background'] ?? '#FFFFFF', 'FFFFFF');
+        [$text] = Color::parse($colors['text'] ?? '#0F172A', '0F172A');
+        [$accent] = Color::parse($colors['accent'] ?? '#8B5CF6', '8B5CF6');
         // `muted` maps to the secondary dark (dk2 → headings / chart axes);
         // `surface` maps to the secondary light (lt2 → panel fills). Both
         // fall back to the classic Office values when the deck omits them.
-        [$muted, ] = Color::parse($colors['muted'] ?? '#44546A', '44546A');
-        [$surface, ] = Color::parse($colors['surface'] ?? '#E7E6E6', 'E7E6E6');
+        [$muted] = Color::parse($colors['muted'] ?? '#44546A', '44546A');
+        [$surface] = Color::parse($colors['surface'] ?? '#E7E6E6', 'E7E6E6');
 
         $heading = Xml::attr((string) ($deck['theme']['fonts']['heading'] ?? 'Calibri'));
         $body = Xml::attr((string) ($deck['theme']['fonts']['body'] ?? 'Calibri'));
@@ -411,56 +414,56 @@ final class PptxWriter
         $palette[0] = $accent;
 
         return Xml::declaration()
-            . '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="DarkSlide">'
-            . '<a:themeElements>'
-            . '<a:clrScheme name="DarkSlide">'
-            . '<a:dk1><a:srgbClr val="' . $text . '"/></a:dk1>'
-            . '<a:lt1><a:srgbClr val="' . $bg . '"/></a:lt1>'
-            . '<a:dk2><a:srgbClr val="' . $muted . '"/></a:dk2>'
-            . '<a:lt2><a:srgbClr val="' . $surface . '"/></a:lt2>'
-            . '<a:accent1><a:srgbClr val="' . $palette[0] . '"/></a:accent1>'
-            . '<a:accent2><a:srgbClr val="' . $palette[1] . '"/></a:accent2>'
-            . '<a:accent3><a:srgbClr val="' . $palette[2] . '"/></a:accent3>'
-            . '<a:accent4><a:srgbClr val="' . $palette[3] . '"/></a:accent4>'
-            . '<a:accent5><a:srgbClr val="' . $palette[4] . '"/></a:accent5>'
-            . '<a:accent6><a:srgbClr val="' . $palette[5] . '"/></a:accent6>'
-            . '<a:hlink><a:srgbClr val="0563C1"/></a:hlink>'
-            . '<a:folHlink><a:srgbClr val="954F72"/></a:folHlink>'
-            . '</a:clrScheme>'
-            . '<a:fontScheme name="DarkSlide">'
-            . '<a:majorFont><a:latin typeface="' . $heading . '"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>'
-            . '<a:minorFont><a:latin typeface="' . $body . '"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont>'
-            . '</a:fontScheme>'
-            . '<a:fmtScheme name="DarkSlide">'
-            . '<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>'
-            . '<a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>'
-            . '<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>'
-            . '<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>'
-            . '</a:fmtScheme>'
-            . '</a:themeElements>'
-            . '</a:theme>';
+            .'<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="DarkSlide">'
+            .'<a:themeElements>'
+            .'<a:clrScheme name="DarkSlide">'
+            .'<a:dk1><a:srgbClr val="'.$text.'"/></a:dk1>'
+            .'<a:lt1><a:srgbClr val="'.$bg.'"/></a:lt1>'
+            .'<a:dk2><a:srgbClr val="'.$muted.'"/></a:dk2>'
+            .'<a:lt2><a:srgbClr val="'.$surface.'"/></a:lt2>'
+            .'<a:accent1><a:srgbClr val="'.$palette[0].'"/></a:accent1>'
+            .'<a:accent2><a:srgbClr val="'.$palette[1].'"/></a:accent2>'
+            .'<a:accent3><a:srgbClr val="'.$palette[2].'"/></a:accent3>'
+            .'<a:accent4><a:srgbClr val="'.$palette[3].'"/></a:accent4>'
+            .'<a:accent5><a:srgbClr val="'.$palette[4].'"/></a:accent5>'
+            .'<a:accent6><a:srgbClr val="'.$palette[5].'"/></a:accent6>'
+            .'<a:hlink><a:srgbClr val="0563C1"/></a:hlink>'
+            .'<a:folHlink><a:srgbClr val="954F72"/></a:folHlink>'
+            .'</a:clrScheme>'
+            .'<a:fontScheme name="DarkSlide">'
+            .'<a:majorFont><a:latin typeface="'.$heading.'"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>'
+            .'<a:minorFont><a:latin typeface="'.$body.'"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont>'
+            .'</a:fontScheme>'
+            .'<a:fmtScheme name="DarkSlide">'
+            .'<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>'
+            .'<a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>'
+            .'<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>'
+            .'<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>'
+            .'</a:fmtScheme>'
+            .'</a:themeElements>'
+            .'</a:theme>';
     }
 
     private function buildSlideMaster(): string
     {
         return Xml::declaration()
-            . '<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-            . 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-            . '<p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>'
-            . '<p:spTree>'
-            . '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
-            . '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
-            . '</p:spTree>'
-            . '</p:cSld>'
-            . '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'
-            . '<p:sldLayoutIdLst>' . $this->buildSlideLayoutIdLst() . '</p:sldLayoutIdLst>'
-            . '<p:txStyles>'
-            . '<p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr></p:titleStyle>'
-            . '<p:bodyStyle><a:lvl1pPr><a:defRPr sz="2400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr></p:bodyStyle>'
-            . '<p:otherStyle/>'
-            . '</p:txStyles>'
-            . '</p:sldMaster>';
+            .'<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            .'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+            .'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+            .'<p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>'
+            .'<p:spTree>'
+            .'<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+            .'<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+            .'</p:spTree>'
+            .'</p:cSld>'
+            .'<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'
+            .'<p:sldLayoutIdLst>'.$this->buildSlideLayoutIdLst().'</p:sldLayoutIdLst>'
+            .'<p:txStyles>'
+            .'<p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr></p:titleStyle>'
+            .'<p:bodyStyle><a:lvl1pPr><a:defRPr sz="2400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr></p:bodyStyle>'
+            .'<p:otherStyle/>'
+            .'</p:txStyles>'
+            .'</p:sldMaster>';
     }
 
     /**
@@ -473,7 +476,7 @@ final class PptxWriter
         foreach (self::LAYOUT_ORDER as $idx => $_) {
             $n = $idx + 1;
             $id = 2147483648 + $n; // master uses 2147483648; layouts follow
-            $out .= '<p:sldLayoutId id="' . $id . '" r:id="rId' . $n . '"/>';
+            $out .= '<p:sldLayoutId id="'.$id.'" r:id="rId'.$n.'"/>';
         }
 
         return $out;
@@ -484,15 +487,15 @@ final class PptxWriter
         $rels = '';
         foreach (self::LAYOUT_ORDER as $idx => $_) {
             $n = $idx + 1;
-            $rels .= '<Relationship Id="rId' . $n . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout' . $n . '.xml"/>';
+            $rels .= '<Relationship Id="rId'.$n.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout'.$n.'.xml"/>';
         }
-        $themeRid = 'rId' . (count(self::LAYOUT_ORDER) + 1);
-        $rels .= '<Relationship Id="' . $themeRid . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>';
+        $themeRid = 'rId'.(count(self::LAYOUT_ORDER) + 1);
+        $rels .= '<Relationship Id="'.$themeRid.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>';
 
         return Xml::declaration()
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . $rels
-            . '</Relationships>';
+            .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            .$rels
+            .'</Relationships>';
     }
 
     /**
@@ -540,26 +543,26 @@ final class PptxWriter
         $name = Xml::attr(ucwords(str_replace('-', ' ', $layout)));
 
         return Xml::declaration()
-            . '<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-            . 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
-            . 'type="' . $type . '" preserve="1">'
-            . '<p:cSld name="' . $name . '">'
-            . '<p:spTree>'
-            . '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
-            . '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
-            . '</p:spTree>'
-            . '</p:cSld>'
-            . '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>'
-            . '</p:sldLayout>';
+            .'<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            .'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+            .'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+            .'type="'.$type.'" preserve="1">'
+            .'<p:cSld name="'.$name.'">'
+            .'<p:spTree>'
+            .'<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+            .'<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+            .'</p:spTree>'
+            .'</p:cSld>'
+            .'<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>'
+            .'</p:sldLayout>';
     }
 
     private function buildSlideLayoutRels(): string
     {
         return Xml::declaration()
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>'
-            . '</Relationships>';
+            .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            .'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>'
+            .'</Relationships>';
     }
 
     // ─── Per-slide rendering ──────────────────────────────────────────────
@@ -589,10 +592,10 @@ final class PptxWriter
         $animatedBuilds = [];
 
         foreach ($elements as $arrayIndex => $element) {
-            if (!is_array($element) || !isset($element['type'])) {
+            if (! is_array($element) || ! isset($element['type'])) {
                 continue;
             }
-            if (!empty($element['hidden'])) {
+            if (! empty($element['hidden'])) {
                 continue;
             }
             [$xml, $rels] = $this->buildElementXml($element, $shapeId, $slideNumber);
@@ -613,7 +616,7 @@ final class PptxWriter
                 $paragraphCount = null;
                 if (
                     ($element['type'] ?? null) === 'text'
-                    && !empty($element['animation']['byParagraph'])
+                    && ! empty($element['animation']['byParagraph'])
                 ) {
                     $paragraphCount = count(explode("\n", (string) ($element['content'] ?? '')));
                 }
@@ -638,20 +641,20 @@ final class PptxWriter
         // CT_Slide child order is cSld, clrMapOvr, transition, timing — so the
         // timing node must come LAST, after any transition.
         return Xml::declaration()
-            . '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-            . 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-            . '<p:cSld>'
-            . $bg
-            . '<p:spTree>'
-            . '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
-            . '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
-            . $shapeTreeXml
-            . '</p:spTree>'
-            . '</p:cSld>'
-            . $transition
-            . $timing
-            . '</p:sld>';
+            .'<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            .'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+            .'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+            .'<p:cSld>'
+            .$bg
+            .'<p:spTree>'
+            .'<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+            .'<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+            .$shapeTreeXml
+            .'</p:spTree>'
+            .'</p:cSld>'
+            .$transition
+            .$timing
+            .'</p:sld>';
     }
 
     /** Accumulated per-slide rels keyed by 1-based slide number. */
@@ -687,7 +690,7 @@ final class PptxWriter
         }
 
         $kind = is_string($spec['kind'] ?? null) ? strtolower((string) $spec['kind']) : 'none';
-        if ($kind === 'none' || !in_array($kind, Schema::SLIDE_TRANSITION_KINDS, true)) {
+        if ($kind === 'none' || ! in_array($kind, Schema::SLIDE_TRANSITION_KINDS, true)) {
             return '';
         }
 
@@ -695,7 +698,7 @@ final class PptxWriter
 
         $effect = match ($kind) {
             'fade' => '<p:fade/>',
-            'slide' => '<p:push dir="' . $this->transitionDirection($spec['direction'] ?? null) . '"/>',
+            'slide' => '<p:push dir="'.$this->transitionDirection($spec['direction'] ?? null).'"/>',
             // No native zoom transition survives in modern PowerPoint; an iris
             // circle grow-from-centre is the closest effect that animates.
             'zoom' => '<p:circle/>',
@@ -705,13 +708,13 @@ final class PptxWriter
             return '';
         }
 
-        return '<p:transition spd="' . $spd . '">' . $effect . '</p:transition>';
+        return '<p:transition spd="'.$spd.'">'.$effect.'</p:transition>';
     }
 
     /** Derive PPTX transition speed (`spd`) from a duration in milliseconds. */
     private function transitionSpeed(mixed $duration): string
     {
-        if (!is_numeric($duration)) {
+        if (! is_numeric($duration)) {
             return 'med';
         }
         $ms = (float) $duration;
@@ -867,24 +870,24 @@ final class PptxWriter
         $mainSeqId = $this->tnId++;
 
         return '<p:timing>'
-            . '<p:tnLst>'
-            . '<p:par>'
-            . '<p:cTn id="' . $rootId . '" dur="indefinite" restart="never" nodeType="tmRoot">'
-            . '<p:childTnLst>'
-            . '<p:seq concurrent="1" nextAc="seek">'
-            . '<p:cTn id="' . $mainSeqId . '" dur="indefinite" nodeType="mainSeq">'
-            . '<p:childTnLst>'
-            . $stepPars
-            . '</p:childTnLst>'
-            . '</p:cTn>'
-            . '<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>'
-            . '<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>'
-            . '</p:seq>'
-            . '</p:childTnLst>'
-            . '</p:cTn>'
-            . '</p:par>'
-            . '</p:tnLst>'
-            . '</p:timing>';
+            .'<p:tnLst>'
+            .'<p:par>'
+            .'<p:cTn id="'.$rootId.'" dur="indefinite" restart="never" nodeType="tmRoot">'
+            .'<p:childTnLst>'
+            .'<p:seq concurrent="1" nextAc="seek">'
+            .'<p:cTn id="'.$mainSeqId.'" dur="indefinite" nodeType="mainSeq">'
+            .'<p:childTnLst>'
+            .$stepPars
+            .'</p:childTnLst>'
+            .'</p:cTn>'
+            .'<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>'
+            .'<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>'
+            .'</p:seq>'
+            .'</p:childTnLst>'
+            .'</p:cTn>'
+            .'</p:par>'
+            .'</p:tnLst>'
+            .'</p:timing>';
     }
 
     /**
@@ -901,12 +904,12 @@ final class PptxWriter
     private function buildTargetEl(int $spid, ?int $paragraph): string
     {
         if ($paragraph === null) {
-            return '<p:tgtEl><p:spTgt spid="' . $spid . '"/></p:tgtEl>';
+            return '<p:tgtEl><p:spTgt spid="'.$spid.'"/></p:tgtEl>';
         }
 
-        return '<p:tgtEl><p:spTgt spid="' . $spid . '">'
-            . '<p:txEl><p:pRg st="' . $paragraph . '" end="' . $paragraph . '"/></p:txEl>'
-            . '</p:spTgt></p:tgtEl>';
+        return '<p:tgtEl><p:spTgt spid="'.$spid.'">'
+            .'<p:txEl><p:pRg st="'.$paragraph.'" end="'.$paragraph.'"/></p:txEl>'
+            .'</p:spTgt></p:tgtEl>';
     }
 
     /**
@@ -940,13 +943,13 @@ final class PptxWriter
         $stepId = $this->tnId++;
 
         return '<p:par>'
-            . '<p:cTn id="' . $stepId . '" fill="hold">'
-            . '<p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>'
-            . '<p:childTnLst>'
-            . $childTns
-            . '</p:childTnLst>'
-            . '</p:cTn>'
-            . '</p:par>';
+            .'<p:cTn id="'.$stepId.'" fill="hold">'
+            .'<p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>'
+            .'<p:childTnLst>'
+            .$childTns
+            .'</p:childTnLst>'
+            .'</p:cTn>'
+            .'</p:par>';
     }
 
     /**
@@ -971,7 +974,7 @@ final class PptxWriter
 
         // The wrapper par begins (relative to its parent click step) after
         // `$beginMs`. PowerPoint expresses this as a `<p:cond delay="...">`.
-        $stCond = '<p:stCondLst><p:cond delay="' . max(0, $beginMs) . '"/></p:stCondLst>';
+        $stCond = '<p:stCondLst><p:cond delay="'.max(0, $beginMs).'"/></p:stCondLst>';
 
         $effectXml = match ($effect) {
             'fly-in' => $this->buildFlyInEffect($spid, $duration, $direction, $paragraph),
@@ -988,13 +991,13 @@ final class PptxWriter
         $presetId = $this->animationPresetId($effect);
 
         return '<p:par>'
-            . '<p:cTn id="' . $wrapId . '" presetID="' . $presetId . '" presetClass="entr" presetSubtype="0" fill="hold">'
-            . $stCond
-            . '<p:childTnLst>'
-            . $effectXml
-            . '</p:childTnLst>'
-            . '</p:cTn>'
-            . '</p:par>';
+            .'<p:cTn id="'.$wrapId.'" presetID="'.$presetId.'" presetClass="entr" presetSubtype="0" fill="hold">'
+            .$stCond
+            .'<p:childTnLst>'
+            .$effectXml
+            .'</p:childTnLst>'
+            .'</p:cTn>'
+            .'</p:par>';
     }
 
     /**
@@ -1023,15 +1026,15 @@ final class PptxWriter
         $id = $this->tnId++;
 
         return '<p:set>'
-            . '<p:cBhvr>'
-            . '<p:cTn id="' . $id . '" dur="1" fill="hold">'
-            . '<p:stCondLst><p:cond delay="0"/></p:stCondLst>'
-            . '</p:cTn>'
-            . $this->buildTargetEl($spid, $paragraph)
-            . '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst>'
-            . '</p:cBhvr>'
-            . '<p:to><p:strVal val="visible"/></p:to>'
-            . '</p:set>';
+            .'<p:cBhvr>'
+            .'<p:cTn id="'.$id.'" dur="1" fill="hold">'
+            .'<p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+            .'</p:cTn>'
+            .$this->buildTargetEl($spid, $paragraph)
+            .'<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst>'
+            .'</p:cBhvr>'
+            .'<p:to><p:strVal val="visible"/></p:to>'
+            .'</p:set>';
     }
 
     /**
@@ -1045,13 +1048,13 @@ final class PptxWriter
         $id = $this->tnId++;
 
         $effect = '<p:animEffect transition="in" filter="fade">'
-            . '<p:cBhvr>'
-            . '<p:cTn id="' . $id . '" dur="' . $durationMs . '"/>'
-            . $this->buildTargetEl($spid, $paragraph)
-            . '</p:cBhvr>'
-            . '</p:animEffect>';
+            .'<p:cBhvr>'
+            .'<p:cTn id="'.$id.'" dur="'.$durationMs.'"/>'
+            .$this->buildTargetEl($spid, $paragraph)
+            .'</p:cBhvr>'
+            .'</p:animEffect>';
 
-        return $set . $effect;
+        return $set.$effect;
     }
 
     /**
@@ -1080,18 +1083,18 @@ final class PptxWriter
         $id = $this->tnId++;
 
         $anim = '<p:anim calcmode="lin" valueType="num">'
-            . '<p:cBhvr additive="base">'
-            . '<p:cTn id="' . $id . '" dur="' . $durationMs . '" fill="hold"/>'
-            . $this->buildTargetEl($spid, $paragraph)
-            . '<p:attrNameLst><p:attrName>' . $attr . '</p:attrName></p:attrNameLst>'
-            . '</p:cBhvr>'
-            . '<p:tavLst>'
-            . '<p:tav tm="0"><p:val><p:strVal val="' . $fromExpr . '"/></p:val></p:tav>'
-            . '<p:tav tm="100000"><p:val><p:strVal val="' . $toExpr . '"/></p:val></p:tav>'
-            . '</p:tavLst>'
-            . '</p:anim>';
+            .'<p:cBhvr additive="base">'
+            .'<p:cTn id="'.$id.'" dur="'.$durationMs.'" fill="hold"/>'
+            .$this->buildTargetEl($spid, $paragraph)
+            .'<p:attrNameLst><p:attrName>'.$attr.'</p:attrName></p:attrNameLst>'
+            .'</p:cBhvr>'
+            .'<p:tavLst>'
+            .'<p:tav tm="0"><p:val><p:strVal val="'.$fromExpr.'"/></p:val></p:tav>'
+            .'<p:tav tm="100000"><p:val><p:strVal val="'.$toExpr.'"/></p:val></p:tav>'
+            .'</p:tavLst>'
+            .'</p:anim>';
 
-        return $set . $anim;
+        return $set.$anim;
     }
 
     /**
@@ -1109,23 +1112,23 @@ final class PptxWriter
         $scaleId = $this->tnId++;
 
         $fade = '<p:animEffect transition="in" filter="fade">'
-            . '<p:cBhvr>'
-            . '<p:cTn id="' . $fadeId . '" dur="' . $durationMs . '"/>'
-            . $this->buildTargetEl($spid, $paragraph)
-            . '</p:cBhvr>'
-            . '</p:animEffect>';
+            .'<p:cBhvr>'
+            .'<p:cTn id="'.$fadeId.'" dur="'.$durationMs.'"/>'
+            .$this->buildTargetEl($spid, $paragraph)
+            .'</p:cBhvr>'
+            .'</p:animEffect>';
 
         // Scale from a point (0%) to full size (100%). x/y in thousandths-of-percent.
         $scale = '<p:animScale>'
-            . '<p:cBhvr>'
-            . '<p:cTn id="' . $scaleId . '" dur="' . $durationMs . '" fill="hold"/>'
-            . $this->buildTargetEl($spid, $paragraph)
-            . '</p:cBhvr>'
-            . '<p:from x="0" y="0"/>'
-            . '<p:to x="100000" y="100000"/>'
-            . '</p:animScale>';
+            .'<p:cBhvr>'
+            .'<p:cTn id="'.$scaleId.'" dur="'.$durationMs.'" fill="hold"/>'
+            .$this->buildTargetEl($spid, $paragraph)
+            .'</p:cBhvr>'
+            .'<p:from x="0" y="0"/>'
+            .'<p:to x="100000" y="100000"/>'
+            .'</p:animScale>';
 
-        return $set . $fade . $scale;
+        return $set.$fade.$scale;
     }
 
     /**
@@ -1149,14 +1152,14 @@ final class PptxWriter
 
         $id = $this->tnId++;
 
-        $effect = '<p:animEffect transition="in" filter="' . $filter . '">'
-            . '<p:cBhvr>'
-            . '<p:cTn id="' . $id . '" dur="' . $durationMs . '"/>'
-            . $this->buildTargetEl($spid, $paragraph)
-            . '</p:cBhvr>'
-            . '</p:animEffect>';
+        $effect = '<p:animEffect transition="in" filter="'.$filter.'">'
+            .'<p:cBhvr>'
+            .'<p:cTn id="'.$id.'" dur="'.$durationMs.'"/>'
+            .$this->buildTargetEl($spid, $paragraph)
+            .'</p:cBhvr>'
+            .'</p:animEffect>';
 
-        return $set . $effect;
+        return $set.$effect;
     }
 
     /** Normalise the animation effect name; unknown effects fall back to fade. */
@@ -1228,7 +1231,7 @@ final class PptxWriter
      */
     private function buildBackground(mixed $bg, int $slideNumber, array &$rels): string
     {
-        if (!is_array($bg)) {
+        if (! is_array($bg)) {
             return '';
         }
 
@@ -1242,8 +1245,8 @@ final class PptxWriter
                 ];
 
                 return '<p:bg><p:bgPr>'
-                    . '<a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="' . $embed['relId'] . '"/><a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill>'
-                    . '<a:effectLst/></p:bgPr></p:bg>';
+                    .'<a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="'.$embed['relId'].'"/><a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill>'
+                    .'<a:effectLst/></p:bgPr></p:bg>';
             }
             // Fall through to gradient / color when the image couldn't be staged.
         }
@@ -1251,14 +1254,14 @@ final class PptxWriter
         if (isset($bg['gradient']) && is_string($bg['gradient'])) {
             $grad = $this->parseGradient($bg['gradient']);
             if ($grad !== null) {
-                return '<p:bg><p:bgPr>' . $grad . '<a:effectLst/></p:bgPr></p:bg>';
+                return '<p:bg><p:bgPr>'.$grad.'<a:effectLst/></p:bgPr></p:bg>';
             }
         }
 
         if (isset($bg['color']) && is_string($bg['color'])) {
             [$hex, $alpha] = Color::parse($bg['color']);
 
-            return '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="' . $hex . '"><a:alpha val="' . $alpha . '"/></a:srgbClr></a:solidFill><a:effectLst/></p:bgPr></p:bg>';
+            return '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="'.$hex.'"><a:alpha val="'.$alpha.'"/></a:srgbClr></a:solidFill><a:effectLst/></p:bgPr></p:bg>';
         }
 
         return '';
@@ -1277,7 +1280,7 @@ final class PptxWriter
     private function parseGradient(string $css): ?string
     {
         $css = trim($css);
-        if (!preg_match('/^linear-gradient\((.+)\)\s*(?:;\s*)?$/i', $css, $m)) {
+        if (! preg_match('/^linear-gradient\((.+)\)\s*(?:;\s*)?$/i', $css, $m)) {
             return null;
         }
         $args = $m[1];
@@ -1316,14 +1319,14 @@ final class PptxWriter
                 $colorStr = $part;
                 $pos = $count <= 1 ? 0.0 : $i / ($count - 1);
             }
-            [$hex, ] = Color::parse($colorStr);
+            [$hex] = Color::parse($colorStr);
             $stops[] = ['hex' => $hex, 'pos' => max(0.0, min(1.0, $pos))];
         }
 
         $gsList = '';
         foreach ($stops as $stop) {
             $pos1000 = (int) round($stop['pos'] * 100000);
-            $gsList .= '<a:gs pos="' . $pos1000 . '"><a:srgbClr val="' . $stop['hex'] . '"/></a:gs>';
+            $gsList .= '<a:gs pos="'.$pos1000.'"><a:srgbClr val="'.$stop['hex'].'"/></a:gs>';
         }
 
         // PPTX angles are in 60000ths of a degree, measured clockwise from
@@ -1333,9 +1336,9 @@ final class PptxWriter
         $pptxAngle = (($pptxAngle % (360 * 60000)) + (360 * 60000)) % (360 * 60000);
 
         return '<a:gradFill flip="none" rotWithShape="1">'
-            . '<a:gsLst>' . $gsList . '</a:gsLst>'
-            . '<a:lin ang="' . $pptxAngle . '" scaled="0"/>'
-            . '</a:gradFill>';
+            .'<a:gsLst>'.$gsList.'</a:gsLst>'
+            .'<a:lin ang="'.$pptxAngle.'" scaled="0"/>'
+            .'</a:gradFill>';
     }
 
     /**
@@ -1388,6 +1391,7 @@ final class PptxWriter
         if (preg_match('/^([-+]?[0-9.]+)turn$/i', $dir, $m)) {
             return ((float) $m[1]) * 360;
         }
+
         return match (strtolower($dir)) {
             'to top' => 0,
             'to top right' => 45,
@@ -1417,7 +1421,7 @@ final class PptxWriter
             'code' => $this->buildCodeShape($element, $shapeId),
             'chart' => $this->buildChart($element, $shapeId, $slideNumber, $rels),
             'table' => $this->buildTable($element, $shapeId),
-            'embed' => $this->buildPlaceholder('[embed: ' . (string) ($element['src'] ?? '') . ']', $element, $shapeId),
+            'embed' => $this->buildPlaceholder('[embed: '.(string) ($element['src'] ?? '').']', $element, $shapeId),
             default => '',
         };
 
@@ -1442,11 +1446,11 @@ final class PptxWriter
     private function applyHyperlink(string $xml, array $element, int $shapeId, array &$rels): string
     {
         $href = $element['href'] ?? null;
-        if (!is_string($href) || $href === '' || $xml === '') {
+        if (! is_string($href) || $href === '' || $xml === '') {
             return $xml;
         }
 
-        $relId = 'rIdLink' . $shapeId;
+        $relId = 'rIdLink'.$shapeId;
         $rels[] = [
             'id' => $relId,
             'type' => 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink',
@@ -1454,11 +1458,11 @@ final class PptxWriter
             'mode' => 'External',
         ];
 
-        $hlink = '<a:hlinkClick r:id="' . $relId . '"/>';
+        $hlink = '<a:hlinkClick r:id="'.$relId.'"/>';
         $count = 0;
         $injected = preg_replace(
             '/<p:cNvPr\b([^>]*)\/>/',
-            '<p:cNvPr$1>' . $hlink . '</p:cNvPr>',
+            '<p:cNvPr$1>'.$hlink.'</p:cNvPr>',
             $xml,
             1,
             $count
@@ -1477,18 +1481,18 @@ final class PptxWriter
         $id = $element['id'] ?? "text-{$shapeId}";
 
         return '<p:sp>'
-            . '<p:nvSpPr>'
-            . '<p:cNvPr id="' . $shapeId . '" name="' . Xml::attr((string) $id) . '"/>'
-            . '<p:cNvSpPr txBox="1"/>'
-            . '<p:nvPr/>'
-            . '</p:nvSpPr>'
-            . '<p:spPr>'
-            . $xfrm
-            . '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-            . '<a:noFill/>'
-            . '</p:spPr>'
-            . $body
-            . '</p:sp>';
+            .'<p:nvSpPr>'
+            .'<p:cNvPr id="'.$shapeId.'" name="'.Xml::attr((string) $id).'"/>'
+            .'<p:cNvSpPr txBox="1"/>'
+            .'<p:nvPr/>'
+            .'</p:nvSpPr>'
+            .'<p:spPr>'
+            .$xfrm
+            .'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+            .'<a:noFill/>'
+            .'</p:spPr>'
+            .$body
+            .'</p:sp>';
     }
 
     /**
@@ -1514,7 +1518,7 @@ final class PptxWriter
         $embed = $this->stageMedia($src, $slideNumber);
         if ($embed === null) {
             // Image couldn't be embedded — fall back to a placeholder text box.
-            return $this->buildPlaceholder('[image: ' . $src . ']', $element, $shapeId);
+            return $this->buildPlaceholder('[image: '.$src.']', $element, $shapeId);
         }
         $relId = $embed['relId'];
         $rels[] = [
@@ -1553,32 +1557,30 @@ final class PptxWriter
             [$offX, $offY, $extW, $extH] = $this->containedRect($boxX, $boxY, $boxW, $boxH, $imgW, $imgH);
         }
 
-        $blipFill = '<p:blipFill><a:blip r:embed="' . $relId . '"/>' . $srcRect . '<a:stretch><a:fillRect/></a:stretch></p:blipFill>';
+        $blipFill = '<p:blipFill><a:blip r:embed="'.$relId.'"/>'.$srcRect.'<a:stretch><a:fillRect/></a:stretch></p:blipFill>';
 
         return '<p:pic>'
-            . '<p:nvPicPr>'
-            . '<p:cNvPr id="' . $shapeId . '" name="' . Xml::attr((string) $id) . '" descr="' . $alt . '"/>'
-            . '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>'
-            . '<p:nvPr/>'
-            . '</p:nvPicPr>'
-            . $blipFill
-            . '<p:spPr>'
-            . '<a:xfrm><a:off x="' . $offX . '" y="' . $offY . '"/><a:ext cx="' . $extW . '" cy="' . $extH . '"/></a:xfrm>'
-            . '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-            . '</p:spPr>'
-            . '</p:pic>';
+            .'<p:nvPicPr>'
+            .'<p:cNvPr id="'.$shapeId.'" name="'.Xml::attr((string) $id).'" descr="'.$alt.'"/>'
+            .'<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>'
+            .'<p:nvPr/>'
+            .'</p:nvPicPr>'
+            .$blipFill
+            .'<p:spPr>'
+            .'<a:xfrm><a:off x="'.$offX.'" y="'.$offY.'"/><a:ext cx="'.$extW.'" cy="'.$extH.'"/></a:xfrm>'
+            .'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+            .'</p:spPr>'
+            .'</p:pic>';
     }
 
     /**
      * Build an `<a:srcRect>` for an explicit crop `{x,y,w,h}` (0..1 of the
      * source). Insets are in thousandths-of-percent (100% = 100000).
      * Returns null when the crop isn't a usable rectangle.
-     *
-     * @param  mixed  $crop
      */
     private function imageCropRect(mixed $crop): ?string
     {
-        if (!is_array($crop)) {
+        if (! is_array($crop)) {
             return null;
         }
         $x = isset($crop['x']) && is_numeric($crop['x']) ? (float) $crop['x'] : null;
@@ -1597,7 +1599,7 @@ final class PptxWriter
         $r = max(0, min(100000, $r));
         $b = max(0, min(100000, $b));
 
-        return '<a:srcRect l="' . $l . '" t="' . $t . '" r="' . $r . '" b="' . $b . '"/>';
+        return '<a:srcRect l="'.$l.'" t="'.$t.'" r="'.$r.'" b="'.$b.'"/>';
     }
 
     /**
@@ -1624,7 +1626,7 @@ final class PptxWriter
             $b = $inset;
         }
 
-        return '<a:srcRect l="' . $l . '" t="' . $t . '" r="' . $r . '" b="' . $b . '"/>';
+        return '<a:srcRect l="'.$l.'" t="'.$t.'" r="'.$r.'" b="'.$b.'"/>';
     }
 
     /**
@@ -1632,7 +1634,7 @@ final class PptxWriter
      * `scale-down`: the image is scaled to fit entirely inside the box,
      * preserving aspect, and centred.
      *
-     * @return array{0: int, 1: int, 2: int, 3: int}  [offX, offY, extW, extH]
+     * @return array{0: int, 1: int, 2: int, 3: int} [offX, offY, extW, extH]
      */
     private function containedRect(int $boxX, int $boxY, int $boxW, int $boxH, int $imgW, int $imgH): array
     {
@@ -1662,28 +1664,28 @@ final class PptxWriter
         };
 
         [$fillHex, $fillAlpha] = Color::parse($element['fill'] ?? 'rgba(139,92,246,0.15)', '8B5CF6');
-        [$strokeHex, ] = Color::parse($element['stroke'] ?? '#8B5CF6', '8B5CF6');
+        [$strokeHex] = Color::parse($element['stroke'] ?? '#8B5CF6', '8B5CF6');
         $strokeWidthEmu = Emu::fromPt((float) ($element['strokeWidth'] ?? 2));
-        $dashStr = !empty($element['dashed']) ? '<a:prstDash val="dash"/>' : '';
+        $dashStr = ! empty($element['dashed']) ? '<a:prstDash val="dash"/>' : '';
 
         $fillXml = $fillAlpha === 0
             ? '<a:noFill/>'
-            : '<a:solidFill><a:srgbClr val="' . $fillHex . '"><a:alpha val="' . $fillAlpha . '"/></a:srgbClr></a:solidFill>';
+            : '<a:solidFill><a:srgbClr val="'.$fillHex.'"><a:alpha val="'.$fillAlpha.'"/></a:srgbClr></a:solidFill>';
 
         return '<p:sp>'
-            . '<p:nvSpPr>'
-            . '<p:cNvPr id="' . $shapeId . '" name="' . Xml::attr((string) $id) . '"/>'
-            . '<p:cNvSpPr/>'
-            . '<p:nvPr/>'
-            . '</p:nvSpPr>'
-            . '<p:spPr>'
-            . $xfrm
-            . '<a:prstGeom prst="' . $prst . '"><a:avLst/></a:prstGeom>'
-            . $fillXml
-            . '<a:ln w="' . $strokeWidthEmu . '"><a:solidFill><a:srgbClr val="' . $strokeHex . '"/></a:solidFill>' . $dashStr . '</a:ln>'
-            . '</p:spPr>'
-            . '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>'
-            . '</p:sp>';
+            .'<p:nvSpPr>'
+            .'<p:cNvPr id="'.$shapeId.'" name="'.Xml::attr((string) $id).'"/>'
+            .'<p:cNvSpPr/>'
+            .'<p:nvPr/>'
+            .'</p:nvSpPr>'
+            .'<p:spPr>'
+            .$xfrm
+            .'<a:prstGeom prst="'.$prst.'"><a:avLst/></a:prstGeom>'
+            .$fillXml
+            .'<a:ln w="'.$strokeWidthEmu.'"><a:solidFill><a:srgbClr val="'.$strokeHex.'"/></a:solidFill>'.$dashStr.'</a:ln>'
+            .'</p:spPr>'
+            .'<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>'
+            .'</p:sp>';
     }
 
     /** @param array<string, mixed> $element */
@@ -1696,18 +1698,18 @@ final class PptxWriter
         $body = $this->buildHighlightedCodeBody($code, $language);
 
         return '<p:sp>'
-            . '<p:nvSpPr>'
-            . '<p:cNvPr id="' . $shapeId . '" name="' . Xml::attr((string) $id) . '"/>'
-            . '<p:cNvSpPr txBox="1"/>'
-            . '<p:nvPr/>'
-            . '</p:nvSpPr>'
-            . '<p:spPr>'
-            . $xfrm
-            . '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-            . '<a:solidFill><a:srgbClr val="0F172A"/></a:solidFill>'
-            . '</p:spPr>'
-            . $body
-            . '</p:sp>';
+            .'<p:nvSpPr>'
+            .'<p:cNvPr id="'.$shapeId.'" name="'.Xml::attr((string) $id).'"/>'
+            .'<p:cNvSpPr txBox="1"/>'
+            .'<p:nvPr/>'
+            .'</p:nvSpPr>'
+            .'<p:spPr>'
+            .$xfrm
+            .'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+            .'<a:solidFill><a:srgbClr val="0F172A"/></a:solidFill>'
+            .'</p:spPr>'
+            .$body
+            .'</p:sp>';
     }
 
     /**
@@ -1729,25 +1731,25 @@ final class PptxWriter
                 }
                 $color = SyntaxHighlighter::colorFor($token['kind']);
                 $runs .= '<a:r>'
-                    . '<a:rPr lang="en-US" sz="' . $sz . '">'
-                    . '<a:solidFill><a:srgbClr val="' . $color . '"/></a:solidFill>'
-                    . '<a:latin typeface="Consolas"/>'
-                    . '</a:rPr>'
-                    . '<a:t>' . Xml::text($token['text']) . '</a:t>'
-                    . '</a:r>';
+                    .'<a:rPr lang="en-US" sz="'.$sz.'">'
+                    .'<a:solidFill><a:srgbClr val="'.$color.'"/></a:solidFill>'
+                    .'<a:latin typeface="Consolas"/>'
+                    .'</a:rPr>'
+                    .'<a:t>'.Xml::text($token['text']).'</a:t>'
+                    .'</a:r>';
             }
             if ($runs === '') {
                 // Preserve blank lines so the rendered layout matches the source.
-                $runs = '<a:endParaRPr lang="en-US" sz="' . $sz . '"/>';
+                $runs = '<a:endParaRPr lang="en-US" sz="'.$sz.'"/>';
             }
-            $paragraphs .= '<a:p><a:pPr algn="l"/>' . $runs . '</a:p>';
+            $paragraphs .= '<a:p><a:pPr algn="l"/>'.$runs.'</a:p>';
         }
 
         return '<p:txBody>'
-            . '<a:bodyPr wrap="square" anchor="t" rtlCol="0" lIns="91440" tIns="45720" rIns="91440" bIns="45720"/>'
-            . '<a:lstStyle/>'
-            . $paragraphs
-            . '</p:txBody>';
+            .'<a:bodyPr wrap="square" anchor="t" rtlCol="0" lIns="91440" tIns="45720" rIns="91440" bIns="45720"/>'
+            .'<a:lstStyle/>'
+            .$paragraphs
+            .'</p:txBody>';
     }
 
     /**
@@ -1776,7 +1778,7 @@ final class PptxWriter
 
         $gridCols = '';
         foreach ($columns as $i => $_) {
-            $gridCols .= '<a:gridCol w="' . $colWidthEmu . '"/>';
+            $gridCols .= '<a:gridCol w="'.$colWidthEmu.'"/>';
         }
 
         // Header row
@@ -1785,13 +1787,13 @@ final class PptxWriter
             $label = (string) ($col['label'] ?? $col['key'] ?? '');
             $headerCells .= $this->buildTableCell($label, true);
         }
-        $headerRow = '<a:tr h="' . $headerRowH . '">' . $headerCells . '</a:tr>';
+        $headerRow = '<a:tr h="'.$headerRowH.'">'.$headerCells.'</a:tr>';
 
         // Body rows
         $bodyRows = '';
         $rowIndex = 0;
         foreach ($rows as $row) {
-            if (!is_array($row)) {
+            if (! is_array($row)) {
                 continue;
             }
             $cells = '';
@@ -1801,7 +1803,7 @@ final class PptxWriter
                 $text = is_scalar($value) ? (string) $value : json_encode($value);
                 $cells .= $this->buildTableCell((string) $text, false, $rowIndex % 2 === 1);
             }
-            $bodyRows .= '<a:tr h="' . $bodyRowH . '">' . $cells . '</a:tr>';
+            $bodyRows .= '<a:tr h="'.$bodyRowH.'">'.$cells.'</a:tr>';
             $rowIndex++;
         }
 
@@ -1809,23 +1811,23 @@ final class PptxWriter
         $id = $element['id'] ?? "table-{$shapeId}";
 
         return '<p:graphicFrame>'
-            . '<p:nvGraphicFramePr>'
-            . '<p:cNvPr id="' . $shapeId . '" name="' . Xml::attr((string) $id) . '"/>'
-            . '<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr>'
-            . '<p:nvPr/>'
-            . '</p:nvGraphicFramePr>'
-            . '<p:xfrm>' . substr($xfrm, strlen('<a:xfrm>'), -strlen('</a:xfrm>')) . '</p:xfrm>'
-            . '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
-            . '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
-            . '<a:tbl>'
-            . '<a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId></a:tblPr>'
-            . '<a:tblGrid>' . $gridCols . '</a:tblGrid>'
-            . $headerRow
-            . $bodyRows
-            . '</a:tbl>'
-            . '</a:graphicData>'
-            . '</a:graphic>'
-            . '</p:graphicFrame>';
+            .'<p:nvGraphicFramePr>'
+            .'<p:cNvPr id="'.$shapeId.'" name="'.Xml::attr((string) $id).'"/>'
+            .'<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr>'
+            .'<p:nvPr/>'
+            .'</p:nvGraphicFramePr>'
+            .'<p:xfrm>'.substr($xfrm, strlen('<a:xfrm>'), -strlen('</a:xfrm>')).'</p:xfrm>'
+            .'<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            .'<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
+            .'<a:tbl>'
+            .'<a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId></a:tblPr>'
+            .'<a:tblGrid>'.$gridCols.'</a:tblGrid>'
+            .$headerRow
+            .$bodyRows
+            .'</a:tbl>'
+            .'</a:graphicData>'
+            .'</a:graphic>'
+            .'</p:graphicFrame>';
     }
 
     /**
@@ -1847,13 +1849,13 @@ final class PptxWriter
         }
 
         return '<a:tc>'
-            . '<a:txBody>'
-            . '<a:bodyPr wrap="square" anchor="ctr" lIns="91440" tIns="45720" rIns="91440" bIns="45720"/>'
-            . '<a:lstStyle/>'
-            . '<a:p><a:pPr algn="l"/><a:r><a:rPr lang="en-US" sz="1400"' . $bold . '><a:solidFill><a:srgbClr val="' . $textColor . '"/></a:solidFill></a:rPr><a:t>' . Xml::text($text) . '</a:t></a:r></a:p>'
-            . '</a:txBody>'
-            . '<a:tcPr>' . $fill . '</a:tcPr>'
-            . '</a:tc>';
+            .'<a:txBody>'
+            .'<a:bodyPr wrap="square" anchor="ctr" lIns="91440" tIns="45720" rIns="91440" bIns="45720"/>'
+            .'<a:lstStyle/>'
+            .'<a:p><a:pPr algn="l"/><a:r><a:rPr lang="en-US" sz="1400"'.$bold.'><a:solidFill><a:srgbClr val="'.$textColor.'"/></a:solidFill></a:rPr><a:t>'.Xml::text($text).'</a:t></a:r></a:p>'
+            .'</a:txBody>'
+            .'<a:tcPr>'.$fill.'</a:tcPr>'
+            .'</a:tc>';
     }
 
     // ─── Charts ───────────────────────────────────────────────────────────
@@ -1913,7 +1915,7 @@ final class PptxWriter
             $archivePath = "ppt/charts/chart{$n}.xml";
             $this->chartFiles[$archivePath] = $this->buildChartPart($spec);
 
-            $relId = 'rIdChart' . $n;
+            $relId = 'rIdChart'.$n;
             $rels[] = [
                 'id' => $relId,
                 'type' => 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart',
@@ -1974,18 +1976,18 @@ final class PptxWriter
         $id = $element['id'] ?? "chart-{$shapeId}";
 
         return '<p:graphicFrame>'
-            . '<p:nvGraphicFramePr>'
-            . '<p:cNvPr id="' . $shapeId . '" name="' . Xml::attr((string) $id) . '"/>'
-            . '<p:cNvGraphicFramePr/>'
-            . '<p:nvPr/>'
-            . '</p:nvGraphicFramePr>'
-            . '<p:xfrm>' . $innerXfrm . '</p:xfrm>'
-            . '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
-            . '<a:graphicData uri="' . self::NS_CHART . '">'
-            . '<c:chart xmlns:c="' . self::NS_CHART . '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="' . $relId . '"/>'
-            . '</a:graphicData>'
-            . '</a:graphic>'
-            . '</p:graphicFrame>';
+            .'<p:nvGraphicFramePr>'
+            .'<p:cNvPr id="'.$shapeId.'" name="'.Xml::attr((string) $id).'"/>'
+            .'<p:cNvGraphicFramePr/>'
+            .'<p:nvPr/>'
+            .'</p:nvGraphicFramePr>'
+            .'<p:xfrm>'.$innerXfrm.'</p:xfrm>'
+            .'<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            .'<a:graphicData uri="'.self::NS_CHART.'">'
+            .'<c:chart xmlns:c="'.self::NS_CHART.'" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="'.$relId.'"/>'
+            .'</a:graphicData>'
+            .'</a:graphic>'
+            .'</p:graphicFrame>';
     }
 
     /**
@@ -2007,26 +2009,26 @@ final class PptxWriter
         };
 
         if ($spec['title'] !== '') {
-            $title = '<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>' . Xml::text($spec['title']) . '</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>';
+            $title = '<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>'.Xml::text($spec['title']).'</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>';
         } else {
             $title = '<c:autoTitleDeleted val="1"/>';
         }
 
         return Xml::declaration()
-            . '<c:chartSpace xmlns:c="' . self::NS_CHART . '" '
-            . 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            . '<c:chart>'
-            . $title
-            . '<c:plotArea>'
-            . '<c:layout/>'
-            . $plot
-            . '</c:plotArea>'
-            . '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>'
-            . '<c:plotVisOnly val="1"/>'
-            . '<c:dispBlanksAs val="gap"/>'
-            . '</c:chart>'
-            . '</c:chartSpace>';
+            .'<c:chartSpace xmlns:c="'.self::NS_CHART.'" '
+            .'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            .'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            .'<c:chart>'
+            .$title
+            .'<c:plotArea>'
+            .'<c:layout/>'
+            .$plot
+            .'</c:plotArea>'
+            .'<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>'
+            .'<c:plotVisOnly val="1"/>'
+            .'<c:dispBlanksAs val="gap"/>'
+            .'</c:chart>'
+            .'</c:chartSpace>';
     }
 
     /**
@@ -2037,24 +2039,24 @@ final class PptxWriter
         $sers = '';
         foreach ($spec['series'] as $idx => $series) {
             $sers .= '<c:ser>'
-                . '<c:idx val="' . $idx . '"/>'
-                . '<c:order val="' . $idx . '"/>'
-                . $this->chartSeriesName($series, $idx)
-                . $this->chartSeriesFill($idx)
-                . $this->chartCatRef($spec['categories'], $series['values'])
-                . $this->chartValRef($series['values'])
-                . '</c:ser>';
+                .'<c:idx val="'.$idx.'"/>'
+                .'<c:order val="'.$idx.'"/>'
+                .$this->chartSeriesName($series, $idx)
+                .$this->chartSeriesFill($idx)
+                .$this->chartCatRef($spec['categories'], $series['values'])
+                .$this->chartValRef($series['values'])
+                .'</c:ser>';
         }
 
         return '<c:barChart>'
-            . '<c:barDir val="col"/>'
-            . '<c:grouping val="clustered"/>'
-            . '<c:varyColors val="0"/>'
-            . $sers
-            . '<c:axId val="111111111"/>'
-            . '<c:axId val="222222222"/>'
-            . '</c:barChart>'
-            . $this->buildCatValAxes();
+            .'<c:barDir val="col"/>'
+            .'<c:grouping val="clustered"/>'
+            .'<c:varyColors val="0"/>'
+            .$sers
+            .'<c:axId val="111111111"/>'
+            .'<c:axId val="222222222"/>'
+            .'</c:barChart>'
+            .$this->buildCatValAxes();
     }
 
     /**
@@ -2065,7 +2067,7 @@ final class PptxWriter
         // Promote to an area chart when any series carries an areaStyle.
         $isArea = false;
         foreach ($spec['series'] as $series) {
-            if (!empty($series['area'])) {
+            if (! empty($series['area'])) {
                 $isArea = true;
                 break;
             }
@@ -2073,38 +2075,38 @@ final class PptxWriter
 
         $sers = '';
         foreach ($spec['series'] as $idx => $series) {
-            $smooth = (!$isArea && !empty($series['smooth'])) ? '<c:smooth val="1"/>' : '';
+            $smooth = (! $isArea && ! empty($series['smooth'])) ? '<c:smooth val="1"/>' : '';
             $sers .= '<c:ser>'
-                . '<c:idx val="' . $idx . '"/>'
-                . '<c:order val="' . $idx . '"/>'
-                . $this->chartSeriesName($series, $idx)
-                . $this->chartSeriesLine($idx)
-                . $this->chartCatRef($spec['categories'], $series['values'])
-                . $this->chartValRef($series['values'])
-                . $smooth
-                . '</c:ser>';
+                .'<c:idx val="'.$idx.'"/>'
+                .'<c:order val="'.$idx.'"/>'
+                .$this->chartSeriesName($series, $idx)
+                .$this->chartSeriesLine($idx)
+                .$this->chartCatRef($spec['categories'], $series['values'])
+                .$this->chartValRef($series['values'])
+                .$smooth
+                .'</c:ser>';
         }
 
         if ($isArea) {
             return '<c:areaChart>'
-                . '<c:grouping val="standard"/>'
-                . '<c:varyColors val="0"/>'
-                . $sers
-                . '<c:axId val="111111111"/>'
-                . '<c:axId val="222222222"/>'
-                . '</c:areaChart>'
-                . $this->buildCatValAxes();
+                .'<c:grouping val="standard"/>'
+                .'<c:varyColors val="0"/>'
+                .$sers
+                .'<c:axId val="111111111"/>'
+                .'<c:axId val="222222222"/>'
+                .'</c:areaChart>'
+                .$this->buildCatValAxes();
         }
 
         return '<c:lineChart>'
-            . '<c:grouping val="standard"/>'
-            . '<c:varyColors val="0"/>'
-            . $sers
-            . '<c:marker val="1"/>'
-            . '<c:axId val="111111111"/>'
-            . '<c:axId val="222222222"/>'
-            . '</c:lineChart>'
-            . $this->buildCatValAxes();
+            .'<c:grouping val="standard"/>'
+            .'<c:varyColors val="0"/>'
+            .$sers
+            .'<c:marker val="1"/>'
+            .'<c:axId val="111111111"/>'
+            .'<c:axId val="222222222"/>'
+            .'</c:lineChart>'
+            .$this->buildCatValAxes();
     }
 
     /**
@@ -2122,24 +2124,24 @@ final class PptxWriter
         $dPts = '';
         foreach ($values as $idx => $_) {
             $dPts .= '<c:dPt>'
-                . '<c:idx val="' . $idx . '"/>'
-                . '<c:bubble3D val="0"/>'
-                . '<c:spPr><a:solidFill><a:srgbClr val="' . $this->chartColor($idx) . '"/></a:solidFill></c:spPr>'
-                . '</c:dPt>';
+                .'<c:idx val="'.$idx.'"/>'
+                .'<c:bubble3D val="0"/>'
+                .'<c:spPr><a:solidFill><a:srgbClr val="'.$this->chartColor($idx).'"/></a:solidFill></c:spPr>'
+                .'</c:dPt>';
         }
 
         return '<c:pieChart>'
-            . '<c:varyColors val="1"/>'
-            . '<c:ser>'
-            . '<c:idx val="0"/>'
-            . '<c:order val="0"/>'
-            . $this->chartSeriesName($series, 0)
-            . $dPts
-            . $this->chartCatRef($categories, $values)
-            . $this->chartValRef($values)
-            . '</c:ser>'
-            . '<c:firstSliceAng val="0"/>'
-            . '</c:pieChart>';
+            .'<c:varyColors val="1"/>'
+            .'<c:ser>'
+            .'<c:idx val="0"/>'
+            .'<c:order val="0"/>'
+            .$this->chartSeriesName($series, 0)
+            .$dPts
+            .$this->chartCatRef($categories, $values)
+            .$this->chartValRef($values)
+            .'</c:ser>'
+            .'<c:firstSliceAng val="0"/>'
+            .'</c:pieChart>';
     }
 
     /**
@@ -2157,44 +2159,44 @@ final class PptxWriter
                 $ys[] = (float) ($point['y'] ?? 0);
             }
             $sers .= '<c:ser>'
-                . '<c:idx val="' . $idx . '"/>'
-                . '<c:order val="' . $idx . '"/>'
-                . $this->chartSeriesName($series, $idx)
-                . '<c:spPr><a:ln w="19050"><a:noFill/></a:ln></c:spPr>'
-                . '<c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr><a:solidFill><a:srgbClr val="' . $this->chartColor($idx) . '"/></a:solidFill></c:spPr></c:marker>'
-                . '<c:xVal>' . $this->numLit($xs) . '</c:xVal>'
-                . '<c:yVal>' . $this->numLit($ys) . '</c:yVal>'
-                . '</c:ser>';
+                .'<c:idx val="'.$idx.'"/>'
+                .'<c:order val="'.$idx.'"/>'
+                .$this->chartSeriesName($series, $idx)
+                .'<c:spPr><a:ln w="19050"><a:noFill/></a:ln></c:spPr>'
+                .'<c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr><a:solidFill><a:srgbClr val="'.$this->chartColor($idx).'"/></a:solidFill></c:spPr></c:marker>'
+                .'<c:xVal>'.$this->numLit($xs).'</c:xVal>'
+                .'<c:yVal>'.$this->numLit($ys).'</c:yVal>'
+                .'</c:ser>';
         }
 
         return '<c:scatterChart>'
-            . '<c:scatterStyle val="lineMarker"/>'
-            . '<c:varyColors val="0"/>'
-            . $sers
-            . '<c:axId val="111111111"/>'
-            . '<c:axId val="222222222"/>'
-            . '</c:scatterChart>'
-            . '<c:valAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="222222222"/></c:valAx>'
-            . '<c:valAx><c:axId val="222222222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="111111111"/></c:valAx>';
+            .'<c:scatterStyle val="lineMarker"/>'
+            .'<c:varyColors val="0"/>'
+            .$sers
+            .'<c:axId val="111111111"/>'
+            .'<c:axId val="222222222"/>'
+            .'</c:scatterChart>'
+            .'<c:valAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="222222222"/></c:valAx>'
+            .'<c:valAx><c:axId val="222222222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="111111111"/></c:valAx>';
     }
 
     /** Category + value axis pair shared by bar / line / area charts. */
     private function buildCatValAxes(): string
     {
         return '<c:catAx>'
-            . '<c:axId val="111111111"/>'
-            . '<c:scaling><c:orientation val="minMax"/></c:scaling>'
-            . '<c:delete val="0"/>'
-            . '<c:axPos val="b"/>'
-            . '<c:crossAx val="222222222"/>'
-            . '</c:catAx>'
-            . '<c:valAx>'
-            . '<c:axId val="222222222"/>'
-            . '<c:scaling><c:orientation val="minMax"/></c:scaling>'
-            . '<c:delete val="0"/>'
-            . '<c:axPos val="l"/>'
-            . '<c:crossAx val="111111111"/>'
-            . '</c:valAx>';
+            .'<c:axId val="111111111"/>'
+            .'<c:scaling><c:orientation val="minMax"/></c:scaling>'
+            .'<c:delete val="0"/>'
+            .'<c:axPos val="b"/>'
+            .'<c:crossAx val="222222222"/>'
+            .'</c:catAx>'
+            .'<c:valAx>'
+            .'<c:axId val="222222222"/>'
+            .'<c:scaling><c:orientation val="minMax"/></c:scaling>'
+            .'<c:delete val="0"/>'
+            .'<c:axPos val="l"/>'
+            .'<c:crossAx val="111111111"/>'
+            .'</c:valAx>';
     }
 
     /**
@@ -2206,21 +2208,21 @@ final class PptxWriter
     {
         $name = is_string($series['name'] ?? null) && $series['name'] !== ''
             ? (string) $series['name']
-            : 'Series ' . ($idx + 1);
+            : 'Series '.($idx + 1);
 
-        return '<c:tx><c:strRef><c:f>Sheet1!$A$' . ($idx + 1) . '</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>' . Xml::text($name) . '</c:v></c:pt></c:strCache></c:strRef></c:tx>';
+        return '<c:tx><c:strRef><c:f>Sheet1!$A$'.($idx + 1).'</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>'.Xml::text($name).'</c:v></c:pt></c:strCache></c:strRef></c:tx>';
     }
 
     /** Solid-fill `<c:spPr>` for a bar/area series, colored from the palette. */
     private function chartSeriesFill(int $idx): string
     {
-        return '<c:spPr><a:solidFill><a:srgbClr val="' . $this->chartColor($idx) . '"/></a:solidFill></c:spPr>';
+        return '<c:spPr><a:solidFill><a:srgbClr val="'.$this->chartColor($idx).'"/></a:solidFill></c:spPr>';
     }
 
     /** Line `<c:spPr>` for a line/area series, colored from the palette. */
     private function chartSeriesLine(int $idx): string
     {
-        return '<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="' . $this->chartColor($idx) . '"/></a:solidFill></a:ln></c:spPr>';
+        return '<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="'.$this->chartColor($idx).'"/></a:solidFill></a:ln></c:spPr>';
     }
 
     /**
@@ -2242,10 +2244,10 @@ final class PptxWriter
 
         $pts = '';
         foreach ($categories as $i => $label) {
-            $pts .= '<c:pt idx="' . $i . '"><c:v>' . Xml::text((string) $label) . '</c:v></c:pt>';
+            $pts .= '<c:pt idx="'.$i.'"><c:v>'.Xml::text((string) $label).'</c:v></c:pt>';
         }
 
-        return '<c:cat><c:strLit><c:ptCount val="' . count($categories) . '"/>' . $pts . '</c:strLit></c:cat>';
+        return '<c:cat><c:strLit><c:ptCount val="'.count($categories).'"/>'.$pts.'</c:strLit></c:cat>';
     }
 
     /**
@@ -2255,7 +2257,7 @@ final class PptxWriter
      */
     private function chartValRef(array $values): string
     {
-        return '<c:val>' . $this->numLit($values) . '</c:val>';
+        return '<c:val>'.$this->numLit($values).'</c:val>';
     }
 
     /**
@@ -2267,10 +2269,10 @@ final class PptxWriter
     {
         $pts = '';
         foreach ($values as $i => $value) {
-            $pts .= '<c:pt idx="' . $i . '"><c:v>' . $this->numStr((float) $value) . '</c:v></c:pt>';
+            $pts .= '<c:pt idx="'.$i.'"><c:v>'.$this->numStr((float) $value).'</c:v></c:pt>';
         }
 
-        return '<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="' . count($values) . '"/>' . $pts . '</c:numLit>';
+        return '<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="'.count($values).'"/>'.$pts.'</c:numLit>';
     }
 
     /** Render a float without a trailing `.0` / locale separators. */
@@ -2306,23 +2308,23 @@ final class PptxWriter
         $id = $element['id'] ?? "chart-{$shapeId}";
 
         return '<p:sp>'
-            . '<p:nvSpPr>'
-            . '<p:cNvPr id="' . $shapeId . '" name="' . Xml::attr((string) $id) . '"/>'
-            . '<p:cNvSpPr/>'
-            . '<p:nvPr/>'
-            . '</p:nvSpPr>'
-            . '<p:spPr>'
-            . $xfrm
-            . '<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>'
-            . '<a:solidFill><a:srgbClr val="F1F5F9"/></a:solidFill>'
-            . '<a:ln w="12700"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:ln>'
-            . '</p:spPr>'
-            . '<p:txBody>'
-            . '<a:bodyPr wrap="square" anchor="ctr" rtlCol="0"/>'
-            . '<a:lstStyle/>'
-            . '<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1600" b="1"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill></a:rPr><a:t>' . Xml::text($label) . '</a:t></a:r></a:p>'
-            . '</p:txBody>'
-            . '</p:sp>';
+            .'<p:nvSpPr>'
+            .'<p:cNvPr id="'.$shapeId.'" name="'.Xml::attr((string) $id).'"/>'
+            .'<p:cNvSpPr/>'
+            .'<p:nvPr/>'
+            .'</p:nvSpPr>'
+            .'<p:spPr>'
+            .$xfrm
+            .'<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>'
+            .'<a:solidFill><a:srgbClr val="F1F5F9"/></a:solidFill>'
+            .'<a:ln w="12700"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:ln>'
+            .'</p:spPr>'
+            .'<p:txBody>'
+            .'<a:bodyPr wrap="square" anchor="ctr" rtlCol="0"/>'
+            .'<a:lstStyle/>'
+            .'<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1600" b="1"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill></a:rPr><a:t>'.Xml::text($label).'</a:t></a:r></a:p>'
+            .'</p:txBody>'
+            .'</p:sp>';
     }
 
     /** @param array<string, mixed> $element */
@@ -2364,11 +2366,11 @@ final class PptxWriter
         $pt = max(8.0, $fontPt / 2);
         $sz = Emu::hundredthsOfPoint($pt);
         $baseBold = $this->weightToBold($style['weight'] ?? null);
-        $baseItalic = !empty($style['italic']) ? ' i="1"' : '';
-        $baseUnderline = !empty($style['underline']) ? ' u="sng"' : '';
+        $baseItalic = ! empty($style['italic']) ? ' i="1"' : '';
+        $baseUnderline = ! empty($style['underline']) ? ' u="sng"' : '';
         $align = $this->alignToAlgn($style['align'] ?? 'left');
-        [$colorHex, ] = Color::parse((string) ($style['color'] ?? '#0F172A'), '0F172A');
-        $fontFamily = isset($style['fontFamily']) ? '<a:latin typeface="' . Xml::attr((string) $style['fontFamily']) . '"/>' : '';
+        [$colorHex] = Color::parse((string) ($style['color'] ?? '#0F172A'), '0F172A');
+        $fontFamily = isset($style['fontFamily']) ? '<a:latin typeface="'.Xml::attr((string) $style['fontFamily']).'"/>' : '';
         $anchor = match ($style['verticalAlign'] ?? 'top') {
             'middle' => 't="ctr"',
             'bottom' => 't="b"',
@@ -2408,7 +2410,7 @@ final class PptxWriter
                 $paragraphBold = ' b="1"';
             }
 
-            $pPr = '<a:pPr algn="' . $align . '"';
+            $pPr = '<a:pPr algn="'.$align.'"';
             if ($isBullet) {
                 $pPr .= ' indent="-228600" marL="228600"><a:buFont typeface="Arial"/><a:buChar char="•"/>';
             } else {
@@ -2426,14 +2428,14 @@ final class PptxWriter
                 $runs = $this->buildRun($body, $paragraphSz, $paragraphBold, $baseItalic, $baseUnderline, $colorHex, $fontFamily, false, false, false);
             }
 
-            $paragraphs .= '<a:p>' . $pPr . $runs . '</a:p>';
+            $paragraphs .= '<a:p>'.$pPr.$runs.'</a:p>';
         }
 
         return '<p:txBody>'
-            . '<a:bodyPr wrap="square" anchor="' . substr($anchor, 3, -1) . '" rtlCol="0"/>'
-            . '<a:lstStyle/>'
-            . $paragraphs
-            . '</p:txBody>';
+            .'<a:bodyPr wrap="square" anchor="'.substr($anchor, 3, -1).'" rtlCol="0"/>'
+            .'<a:lstStyle/>'
+            .$paragraphs
+            .'</p:txBody>';
     }
 
     /**
@@ -2459,12 +2461,11 @@ final class PptxWriter
             $family = '<a:latin typeface="Consolas"/>';
         }
 
-        $rPr = '<a:rPr lang="en-US" sz="' . $sz . '"' . $b . $i . $u . '><a:solidFill><a:srgbClr val="' . $color . '"/></a:solidFill>' . $family . '</a:rPr>';
+        $rPr = '<a:rPr lang="en-US" sz="'.$sz.'"'.$b.$i.$u.'><a:solidFill><a:srgbClr val="'.$color.'"/></a:solidFill>'.$family.'</a:rPr>';
 
-        return '<a:r>' . $rPr . '<a:t>' . Xml::text($text) . '</a:t></a:r>';
+        return '<a:r>'.$rPr.'<a:t>'.Xml::text($text).'</a:t></a:r>';
     }
 
-    /** @param mixed $weight */
     private function weightToBold(mixed $weight): string
     {
         if (is_numeric($weight) && (int) $weight >= 600) {
@@ -2497,9 +2498,9 @@ final class PptxWriter
         $cx = Emu::fromFracX((float) ($element['w'] ?? 0));
         $cy = Emu::fromFracY((float) ($element['h'] ?? 0));
         $rot = isset($element['rotation']) ? (int) round(((float) $element['rotation']) * 60000) : 0;
-        $rotAttr = $rot !== 0 ? ' rot="' . $rot . '"' : '';
+        $rotAttr = $rot !== 0 ? ' rot="'.$rot.'"' : '';
 
-        return '<a:xfrm' . $rotAttr . '><a:off x="' . $x . '" y="' . $y . '"/><a:ext cx="' . $cx . '" cy="' . $cy . '"/></a:xfrm>';
+        return '<a:xfrm'.$rotAttr.'><a:off x="'.$x.'" y="'.$y.'"/><a:ext cx="'.$cx.'" cy="'.$cy.'"/></a:xfrm>';
     }
 
     // ─── Media staging ────────────────────────────────────────────────────
@@ -2521,7 +2522,7 @@ final class PptxWriter
 
         // Slide rels reference the media via a relative path. We assign rel
         // ids per slide; mediaCounter is global, so collisions can't happen.
-        $relId = 'rId' . $i;
+        $relId = 'rId'.$i;
 
         return [
             'relId' => $relId,
@@ -2557,7 +2558,7 @@ final class PptxWriter
             return ['bytes' => $bytes, 'mime' => $mime];
         }
 
-        $local = \DarkSlide\Images\LocalImageSource::read($src, $this->allowLocalImages);
+        $local = LocalImageSource::read($src, $this->allowLocalImages);
         if ($local !== null) {
             return $local;
         }
@@ -2624,12 +2625,12 @@ final class PptxWriter
     {
         $rels = '';
         // Required: slide → layout (the one matching the slide's layout).
-        $rels .= '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout' . $layoutNumber . '.xml"/>';
+        $rels .= '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout'.$layoutNumber.'.xml"/>';
         $nextRelNum = 2;
 
         // Optional: slide → notesSlide.
         if ($hasNotes) {
-            $rels .= '<Relationship Id="rId' . $nextRelNum . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide' . $slideNumber . '.xml"/>';
+            $rels .= '<Relationship Id="rId'.$nextRelNum.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide'.$slideNumber.'.xml"/>';
             $nextRelNum++;
         }
 
@@ -2637,13 +2638,13 @@ final class PptxWriter
         // External targets (hyperlinks) carry TargetMode="External".
         foreach ($this->pendingSlideRels[$slideNumber] ?? [] as $rel) {
             $mode = (($rel['mode'] ?? null) === 'External') ? ' TargetMode="External"' : '';
-            $rels .= '<Relationship Id="' . Xml::attr($rel['id']) . '" Type="' . Xml::attr($rel['type']) . '" Target="' . Xml::attr($rel['target']) . '"' . $mode . '/>';
+            $rels .= '<Relationship Id="'.Xml::attr($rel['id']).'" Type="'.Xml::attr($rel['type']).'" Target="'.Xml::attr($rel['target']).'"'.$mode.'/>';
         }
 
         return Xml::declaration()
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . $rels
-            . '</Relationships>';
+            .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            .$rels
+            .'</Relationships>';
     }
 
     // ─── Notes slides ─────────────────────────────────────────────────────
@@ -2656,38 +2657,38 @@ final class PptxWriter
         $notes = (string) ($slide['notes'] ?? '');
         $paragraphs = '';
         foreach (explode("\n", $notes) as $line) {
-            $paragraphs .= '<a:p><a:r><a:rPr lang="en-US" sz="1200"/><a:t>' . Xml::text($line) . '</a:t></a:r></a:p>';
+            $paragraphs .= '<a:p><a:r><a:rPr lang="en-US" sz="1200"/><a:t>'.Xml::text($line).'</a:t></a:r></a:p>';
         }
 
         return Xml::declaration()
-            . '<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-            . 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-            . '<p:cSld>'
-            . '<p:spTree>'
-            . '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
-            . '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
-            . '<p:sp>'
-            . '<p:nvSpPr>'
-            . '<p:cNvPr id="2" name="Notes Placeholder"/>'
-            . '<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>'
-            . '<p:nvPr><p:ph type="body"/></p:nvPr>'
-            . '</p:nvSpPr>'
-            . '<p:spPr><a:xfrm><a:off x="685800" y="1700213"/><a:ext cx="5772150" cy="3679371"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
-            . '<p:txBody><a:bodyPr/><a:lstStyle/>'
-            . $paragraphs
-            . '</p:txBody>'
-            . '</p:sp>'
-            . '</p:spTree>'
-            . '</p:cSld>'
-            . '</p:notes>';
+            .'<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            .'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+            .'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+            .'<p:cSld>'
+            .'<p:spTree>'
+            .'<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+            .'<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+            .'<p:sp>'
+            .'<p:nvSpPr>'
+            .'<p:cNvPr id="2" name="Notes Placeholder"/>'
+            .'<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>'
+            .'<p:nvPr><p:ph type="body"/></p:nvPr>'
+            .'</p:nvSpPr>'
+            .'<p:spPr><a:xfrm><a:off x="685800" y="1700213"/><a:ext cx="5772150" cy="3679371"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+            .'<p:txBody><a:bodyPr/><a:lstStyle/>'
+            .$paragraphs
+            .'</p:txBody>'
+            .'</p:sp>'
+            .'</p:spTree>'
+            .'</p:cSld>'
+            .'</p:notes>';
     }
 
     private function buildNotesSlideRels(int $slideNumber): string
     {
         return Xml::declaration()
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide' . $slideNumber . '.xml"/>'
-            . '</Relationships>';
+            .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            .'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide'.$slideNumber.'.xml"/>'
+            .'</Relationships>';
     }
 }

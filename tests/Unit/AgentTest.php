@@ -10,7 +10,6 @@ use DarkSlide\Exceptions\SchemaException;
  * piece of the writer (validate / write / read / repair) so any regression
  * in the OOXML emission gets caught at PR time.
  */
-
 function dsFixture(): array
 {
     return [
@@ -108,7 +107,7 @@ it('writes a pptx archive containing the expected parts', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         expect($zip->open($tmp))->toBeTrue();
 
         $expected = [
@@ -142,7 +141,7 @@ it('embeds the text content inside slide1.xml', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp);
         $slideXml = $zip->getFromName('ppt/slides/slide1.xml');
         expect($slideXml)->toContain('Hello, DarkSlide.');
@@ -153,7 +152,7 @@ it('embeds the text content inside slide1.xml', function () {
 });
 
 it('writes the deck to disk and returns size + slide count', function () {
-    $path = tempnam(sys_get_temp_dir(), 'darkslide-out-') . '.pptx';
+    $path = tempnam(sys_get_temp_dir(), 'darkslide-out-').'.pptx';
     try {
         $result = Agent::write(dsFixture(), $path);
         expect($result['slides'])->toBe(2);
@@ -170,7 +169,7 @@ it('throws SchemaException when writing an invalid deck', function () {
 });
 
 it('round-trips a deck through write → read', function () {
-    $path = tempnam(sys_get_temp_dir(), 'darkslide-out-') . '.pptx';
+    $path = tempnam(sys_get_temp_dir(), 'darkslide-out-').'.pptx';
     try {
         Agent::write(dsFixture(), $path);
         $read = Agent::read($path);
@@ -211,7 +210,7 @@ it('renders inline markdown spans as separate drawingML runs', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp);
         $slideXml = $zip->getFromName('ppt/slides/slide1.xml');
         // Each token should be its own <a:r> with its own <a:rPr>
@@ -240,7 +239,7 @@ it('renders bulleted markdown lines with bullet paragraph markup', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp);
         $slideXml = $zip->getFromName('ppt/slides/slide1.xml');
         // Bullet markup uses <a:buChar/>
@@ -272,7 +271,7 @@ it('emits a real <a:tbl> for table elements', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp);
         $slideXml = $zip->getFromName('ppt/slides/slide2.xml');
         expect($slideXml)->toContain('<a:tbl>');
@@ -302,7 +301,7 @@ it('emits a gradient background as <a:gradFill> with stops', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp);
         $slideXml = $zip->getFromName('ppt/slides/slide1.xml');
         expect($slideXml)->toContain('<a:gradFill');
@@ -325,7 +324,7 @@ it('keeps solid colour bg working alongside gradient support', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp);
         $slideXml = $zip->getFromName('ppt/slides/slide1.xml');
         expect($slideXml)->toContain('<a:srgbClr val="0B1220"');
@@ -351,7 +350,7 @@ it('renders markdown headings at larger sizes with bold runs', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp);
         $slideXml = $zip->getFromName('ppt/slides/slide1.xml');
         // Heading text should appear (without the # prefix)
@@ -384,7 +383,7 @@ it('highlights code blocks with colored token runs', function () {
     file_put_contents($tmp, $bytes);
 
     try {
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp);
         $slideXml = $zip->getFromName('ppt/slides/slide2.xml');
         // The `const` keyword should be its own colored run (violet C084FC).
@@ -417,7 +416,7 @@ it('round-trips a table through write → read', function () {
         ],
     ];
 
-    $path = tempnam(sys_get_temp_dir(), 'darkslide-rt-') . '.pptx';
+    $path = tempnam(sys_get_temp_dir(), 'darkslide-rt-').'.pptx';
     try {
         Agent::write($deck, $path);
         $read = Agent::read($path);
@@ -441,7 +440,7 @@ it('round-trips a gradient background through write → read', function () {
         'gradient' => 'linear-gradient(135deg, #fef3c7 0%, #fce7f3 100%)',
     ];
 
-    $path = tempnam(sys_get_temp_dir(), 'darkslide-rt-') . '.pptx';
+    $path = tempnam(sys_get_temp_dir(), 'darkslide-rt-').'.pptx';
     try {
         Agent::write($deck, $path);
         $read = Agent::read($path);
@@ -460,7 +459,7 @@ it('round-trips a gradient background through write → read', function () {
 it('round-trips an embedded image as a data URI', function () {
     // 1x1 PNG — tiniest valid PNG to keep the test cheap.
     $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
-    $imageDataUri = 'data:image/png;base64,' . base64_encode($png);
+    $imageDataUri = 'data:image/png;base64,'.base64_encode($png);
 
     $deck = dsFixture();
     $deck['slides'][0]['elements'][] = [
@@ -471,7 +470,7 @@ it('round-trips an embedded image as a data URI', function () {
         'fit' => 'cover',
     ];
 
-    $path = tempnam(sys_get_temp_dir(), 'darkslide-rt-') . '.pptx';
+    $path = tempnam(sys_get_temp_dir(), 'darkslide-rt-').'.pptx';
     try {
         Agent::write($deck, $path);
         $read = Agent::read($path);
@@ -494,7 +493,7 @@ it('round-trips inline markdown spans through write → read', function () {
     // default (see paragraphToMarkdown for the heuristic).
     $deck['slides'][0]['elements'][0]['style'] = ['fontSize' => 24, 'align' => 'left'];
 
-    $path = tempnam(sys_get_temp_dir(), 'darkslide-rt-') . '.pptx';
+    $path = tempnam(sys_get_temp_dir(), 'darkslide-rt-').'.pptx';
     try {
         Agent::write($deck, $path);
         $read = Agent::read($path);

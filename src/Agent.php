@@ -35,7 +35,7 @@ final class Agent
      */
     public static function validate(array $deck): array
     {
-        return (new Validator())->validate($deck);
+        return (new Validator)->validate($deck);
     }
 
     /**
@@ -57,7 +57,7 @@ final class Agent
         if (empty($errors)) {
             return ['ok' => true, 'schema' => $deck, 'errors' => []];
         }
-        $repaired = (new Repairer())->repair($deck);
+        $repaired = (new Repairer)->repair($deck);
         $remaining = self::validate($repaired);
 
         return [
@@ -90,7 +90,7 @@ final class Agent
     public static function write(array $deck, string $path, array $options = []): array
     {
         $errors = self::validate($deck);
-        if (!empty($errors)) {
+        if (! empty($errors)) {
             throw new SchemaException(
                 'Deck failed schema validation. Call Agent::validateAndRepair() for a recoverable form.',
                 $errors,
@@ -112,7 +112,7 @@ final class Agent
     public static function toBytes(array $deck, array $options = []): string
     {
         $errors = self::validate($deck);
-        if (!empty($errors)) {
+        if (! empty($errors)) {
             throw new SchemaException(
                 'Deck failed schema validation. Call Agent::validateAndRepair() for a recoverable form.',
                 $errors,
@@ -185,7 +185,7 @@ final class Agent
      */
     public static function read(string $path): array
     {
-        return (new PptxReader())->read($path);
+        return (new PptxReader)->read($path);
     }
 
     /**
@@ -215,12 +215,12 @@ final class Agent
             "Theme: {$themeName}",
             "Slides: {$slideCount}",
         ];
-        if (!empty($elementCounts)) {
+        if (! empty($elementCounts)) {
             $parts = [];
             foreach ($elementCounts as $type => $n) {
                 $parts[] = "{$n} {$type}";
             }
-            $lines[] = 'Elements: ' . implode(', ', $parts);
+            $lines[] = 'Elements: '.implode(', ', $parts);
         }
 
         return implode("\n", $lines);

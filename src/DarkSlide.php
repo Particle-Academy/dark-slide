@@ -7,7 +7,6 @@ namespace DarkSlide;
 use DarkSlide\Exceptions\SchemaException;
 use DarkSlide\Schema\Validator;
 use DarkSlide\Writer\PptxWriter;
-use RuntimeException;
 
 /**
  * Top-level instance API for the Laravel facade + DI consumers. Static
@@ -32,12 +31,10 @@ final class DarkSlide
      *                                 fetched and embedded. Off by default —
      *                                 fetching remote URLs is a security boundary.
      * @param  bool|string|list<string>  $allowLocalImages  False by default. A trusted
-     *                                 folder or list confines resolved pictures;
-     *                                 true explicitly trusts all local folders.
+     *                                                      folder or list confines resolved pictures;
+     *                                                      true explicitly trusts all local folders.
      */
-    public function __construct(private ?string $tempDir = null, private bool $allowHttpImages = false, private bool|string|array $allowLocalImages = false)
-    {
-    }
+    public function __construct(private ?string $tempDir = null, private bool $allowHttpImages = false, private bool|string|array $allowLocalImages = false) {}
 
     /**
      * Validate a deck. See {@see Agent::validate()}.
@@ -93,8 +90,8 @@ final class DarkSlide
      */
     private function throwIfInvalid(array $deck): void
     {
-        $errors = (new Validator())->validate($deck);
-        if (!empty($errors)) {
+        $errors = (new Validator)->validate($deck);
+        if (! empty($errors)) {
             throw new SchemaException(
                 'Deck failed schema validation. Call validateAndRepair() for a recoverable form.',
                 $errors,

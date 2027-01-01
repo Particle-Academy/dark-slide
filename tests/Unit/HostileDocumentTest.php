@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use DarkSlide\Agent;
+use DarkSlide\DarkSlide;
 use DarkSlide\Writer\PptxWriter;
 
 it('never incorporates a document-named marker file through any address field', function (string $address): void {
@@ -59,7 +60,7 @@ it('forwards folder permission through stream, disk and constructor APIs', funct
             @unlink($path);
         }
         expect(localPictureMedia((new PptxWriter(allowLocalImages: $dir.'/allowed'))->toBytes($deck)))->toBe([$pictures['red']]);
-        $host = new \DarkSlide\DarkSlide(allowLocalImages: $dir.'/allowed');
+        $host = new DarkSlide(allowLocalImages: $dir.'/allowed');
         expect(localPictureMedia($host->toBytes($deck)))->toBe([$pictures['red']])
             ->and(localPictureMedia($host->toBytes($deck, ['allowLocalImages' => false])))->toBe([]);
     });
