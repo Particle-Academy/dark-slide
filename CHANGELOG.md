@@ -14,6 +14,11 @@
 
 ### Fixed
 
+- Saving a deck with repeated pictures now stores identical bytes with the same
+  extension once per file, including backgrounds and chart images. Each slide
+  keeps its own relationships. Decks without repeated pictures keep the same
+  output bytes. **Consumer action:** none.
+
 - A deck that supplies `metadata.created` and `metadata.modified` always gives the same bytes. The files
   inside the `.pptx` still carried the time of writing, so two writes more than two seconds apart differed
   although the contents were the same. **Consumer action:** none.

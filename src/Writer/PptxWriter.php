@@ -95,7 +95,7 @@ final class PptxWriter
 
     private const CHART_PALETTE = ['8B5CF6', 'EC4899', '06B6D4', 'F59E0B', '10B981', '3B82F6', 'EF4444', 'A855F7'];
 
-    /** Counter for media file names. Reset per write(). */
+    /** Counter for successful picture uses, including shared parts. Reset per write(). */
     private int $mediaCounter = 0;
 
     /** Counter for chart part file names. Reset per write(). */
@@ -103,6 +103,12 @@ final class PptxWriter
 
     /** Media files queued for the archive, keyed by archive path. */
     private array $mediaFiles = [];
+
+    /** Inline sources are immutable; host resolvers and files are still consulted per use. */
+    private array $inlineMedia = [];
+
+    /** Fingerprint buckets always compare the actual bytes before sharing a part. */
+    private array $mediaByBytes = [];
 
     /** Chart part XML queued for the archive, keyed by archive path. */
     private array $chartFiles = [];
@@ -215,6 +221,8 @@ final class PptxWriter
         $this->mediaCounter = 0;
         $this->chartCounter = 0;
         $this->mediaFiles = [];
+        $this->inlineMedia = [];
+        $this->mediaByBytes = [];
         $this->chartFiles = [];
         $this->pendingSlideRels = [];
         [$this->themeAccent] = Color::parse($deck['theme']['colors']['accent'] ?? '#8B5CF6', '8B5CF6');
@@ -2987,26 +2995,42 @@ final class PptxWriter
      */
     private function stageMedia(string $src, int $slideNumber): ?array
     {
-        $data = $this->loadImageBytes($src);
-        if ($data === null) {
+        $inline = $this->images === null && str_starts_with($src, 'data:');
+        if ($inline && array_key_exists($src, $this->inlineMedia)) {
+            $media = $this->inlineMedia[$src];
+        } else {
+            $data = $this->loadImageBytes($src);
+            $media = null;
+            if ($data !== null) {
+                $ext = $this->extensionForMime($data['mime']) ?? 'png';
+                $key = $ext . ':' . strlen($data['bytes']) . ':' . crc32($data['bytes']);
+                foreach ($this->mediaByBytes[$key] ?? [] as $candidate) {
+                    if ($candidate['bytes'] === $data['bytes']) {
+                        $media = $candidate;
+                        break;
+                    }
+                }
+                if ($media === null) {
+                    // Names follow the first successful use, so a file without
+                    // repeated pictures keeps every previous part and byte.
+                    $number = $this->mediaCounter + 1;
+                    $media = ['target' => "../media/image{$number}.{$ext}", 'bytes' => $data['bytes']];
+                    $this->mediaFiles["ppt/media/image{$number}.{$ext}"] = $data['bytes'];
+                    $this->mediaByBytes[$key][] = $media;
+                }
+            }
+            if ($inline) {
+                $this->inlineMedia[$src] = $media;
+            }
+        }
+        if ($media === null) {
             return null;
         }
+
+        // Relationships remain per use and cannot collide with layout/notes.
         $this->mediaCounter++;
-        $i = $this->mediaCounter;
-        $ext = $this->extensionForMime($data['mime']) ?? 'png';
-        $archivePath = "ppt/media/image{$i}.{$ext}";
-        $this->mediaFiles[$archivePath] = $data['bytes'];
 
-        // Named apart from the slide's own `rId1` (layout) and `rId2` (notes):
-        // an id used twice in one part names two targets, and an app may open
-        // the wrong one and leave the picture out.
-        $relId = 'rIdImage' . $i;
-
-        return [
-            'relId' => $relId,
-            'target' => "../media/image{$i}.{$ext}",
-            'bytes' => $data['bytes'],
-        ];
+        return ['relId' => 'rIdImage' . $this->mediaCounter] + $media;
     }
 
     /**
