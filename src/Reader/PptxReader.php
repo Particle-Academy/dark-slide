@@ -144,6 +144,9 @@ final class PptxReader
     /** @var array<string, SimpleXMLElement|false> Pristine trees; colours are resolved only on clones. */
     private array $chartParts = [];
 
+    /** @var array<string, ?string> One data URI per stored media part, shared by its uses. */
+    private array $mediaParts = [];
+
 
     /**
      * The 1-based number of the slide being parsed, and how many fallback ids
@@ -200,6 +203,7 @@ final class PptxReader
         $this->shared = self::NOTHING_SHARED;
         $this->notesParts = [];
         $this->chartParts = [];
+        $this->mediaParts = [];
         $this->codeBudget = $this->limits['maxCodeCharacters'];
         $this->blankPoints = $this->limits['maxBlankChartPoints'];
 
@@ -223,6 +227,7 @@ final class PptxReader
             $this->currentZip = null;
             $this->notesParts = [];
             $this->chartParts = [];
+            $this->mediaParts = [];
         }
 
         return $deck;
@@ -1043,16 +1048,19 @@ final class PptxReader
      */
     private function readMediaAsDataUri(string $archivePath): ?string
     {
+        if (array_key_exists($archivePath, $this->mediaParts)) {
+            return $this->mediaParts[$archivePath];
+        }
         if ($this->currentZip === null) {
             return null;
         }
-        $bytes = $this->currentZip?->raw($archivePath, true) ?? false;
-        if ($bytes === false) {
-            return null;
+        $bytes = $this->currentZip->raw($archivePath);
+        if ($bytes === null) {
+            return $this->mediaParts[$archivePath] = null;
         }
         $mime = $this->guessMimeFromArchivePath($archivePath);
 
-        return 'data:' . $mime . ';base64,' . base64_encode($bytes);
+        return $this->mediaParts[$archivePath] = 'data:' . $mime . ';base64,' . base64_encode($bytes);
     }
 
     private function guessMimeFromArchivePath(string $path): string

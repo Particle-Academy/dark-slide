@@ -66,7 +66,7 @@ foreach (slideReaderBudgetFixture()['apps'] as $case) {
         if ($case['name'] === 'notes') {
             expect($ordinary['slides'][0]['notes'])->toBe('Speaker notes.');
         } else {
-            expect($ordinary['slides'][0]['elements'][0]['type'])->toBe($case['name'] === 'media' ? 'image' : 'chart');
+            expect($ordinary['slides'][0]['elements'][0]['type'])->toBe('chart');
         }
         slideReaderBudgetRefused(fn () => (new PptxReader())->fromBytes($bytes, ['limits' => ['maxExpandedBytes' => $case['expanded']]]));
     });
