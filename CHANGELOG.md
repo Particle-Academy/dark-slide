@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.26.2] - 2027-01-01
+
 ### Security
 
 - A small crafted presentation could consume far more memory or time than

@@ -17,7 +17,7 @@ use RuntimeException;
  */
 final class DarkSlide
 {
-    public const VERSION = '0.26.1';
+    public const VERSION = '0.26.2';
 
     /**
      * @param  string|null  $tempDir  Optional override for the temp directory used while
