@@ -17,7 +17,7 @@ use RuntimeException;
  */
 final class DarkSlide
 {
-    public const VERSION = '0.7.1';
+    public const VERSION = '0.7.2';
 
     /**
      * @param  string|null  $tempDir  Optional override for the temp directory used while
@@ -31,8 +31,11 @@ final class DarkSlide
      * @param  bool  $allowHttpImages  When true, `http(s)://` image sources are
      *                                 fetched and embedded. Off by default —
      *                                 fetching remote URLs is a security boundary.
+     * @param  bool|string|list<string>  $allowLocalImages  False by default. A trusted
+     *                                 folder or list confines resolved pictures;
+     *                                 true explicitly trusts all local folders.
      */
-    public function __construct(private ?string $tempDir = null, private bool $allowHttpImages = false)
+    public function __construct(private ?string $tempDir = null, private bool $allowHttpImages = false, private bool|string|array $allowLocalImages = false)
     {
     }
 
@@ -62,25 +65,27 @@ final class DarkSlide
      * Write a deck to disk. See {@see Agent::write()}.
      *
      * @param  array<string, mixed>  $deck
+     * @param  array{allowLocalImages?: bool|string|list<string>}  $options  Overrides the constructor permission.
      * @return array{path: string, bytes: int, slides: int}
      */
-    public function write(array $deck, string $path): array
+    public function write(array $deck, string $path, array $options = []): array
     {
         $this->throwIfInvalid($deck);
 
-        return (new PptxWriter($this->tempDir, $this->allowHttpImages))->write($deck, $path);
+        return (new PptxWriter($this->tempDir, $this->allowHttpImages, allowLocalImages: array_key_exists('allowLocalImages', $options) ? $options['allowLocalImages'] : $this->allowLocalImages))->write($deck, $path);
     }
 
     /**
      * Return the bytes. See {@see Agent::toBytes()}.
      *
      * @param  array<string, mixed>  $deck
+     * @param  array{allowLocalImages?: bool|string|list<string>}  $options  Overrides the constructor permission.
      */
-    public function toBytes(array $deck): string
+    public function toBytes(array $deck, array $options = []): string
     {
         $this->throwIfInvalid($deck);
 
-        return (new PptxWriter($this->tempDir, $this->allowHttpImages))->toBytes($deck);
+        return (new PptxWriter($this->tempDir, $this->allowHttpImages, allowLocalImages: array_key_exists('allowLocalImages', $options) ? $options['allowLocalImages'] : $this->allowLocalImages))->toBytes($deck);
     }
 
     /**

@@ -72,6 +72,9 @@ final class Agent
      * unrecoverable validation errors.
      *
      * Options:
+     *   - `allowLocalImages` (false by default): a trusted folder or list of folders.
+     *     Resolved local pictures must stay inside a permitted folder. `true`
+     *     explicitly trusts all local folders, for trusted documents only.
      *   - `tempDir` (string): override the temp dir used to assemble the
      *     archive (for hosts where the system temp isn't writable).
      *   - `allowHttpImages` (bool, default false): when true, `http(s)://`
@@ -79,7 +82,7 @@ final class Agent
      *     remote URLs is a security boundary the caller must opt into.
      *
      * @param  array<string, mixed>  $deck
-     * @param  array{tempDir?: ?string, allowHttpImages?: bool}  $options
+     * @param  array{tempDir?: ?string, allowHttpImages?: bool, allowLocalImages?: bool|string|list<string>}  $options
      * @return array{path: string, bytes: int, slides: int}
      *
      * @throws SchemaException
@@ -102,7 +105,7 @@ final class Agent
      * semantics + options as {@see write()}.
      *
      * @param  array<string, mixed>  $deck
-     * @param  array{tempDir?: ?string, allowHttpImages?: bool}  $options
+     * @param  array{tempDir?: ?string, allowHttpImages?: bool, allowLocalImages?: bool|string|list<string>}  $options
      *
      * @throws SchemaException
      */
@@ -136,7 +139,7 @@ final class Agent
      * dependency-free; wrap it in your framework's stream type if you need one.
      *
      * @param  array<string, mixed>  $deck
-     * @param  array{tempDir?: ?string, allowHttpImages?: bool, images?: ImageResolver}  $options
+     * @param  array{tempDir?: ?string, allowHttpImages?: bool, allowLocalImages?: bool|string|list<string>, images?: ImageResolver}  $options
      * @return resource
      *
      * @throws SchemaException
@@ -157,7 +160,7 @@ final class Agent
     /**
      * Construct a writer from the shared options array.
      *
-     * @param  array{tempDir?: ?string, allowHttpImages?: bool, images?: ImageResolver}  $options
+     * @param  array{tempDir?: ?string, allowHttpImages?: bool, allowLocalImages?: bool|string|list<string>, images?: ImageResolver}  $options
      */
     private static function makeWriter(array $options): PptxWriter
     {
@@ -169,6 +172,7 @@ final class Agent
             (bool) ($options['allowHttpImages'] ?? false),
             $images instanceof ImageResolver ? $images : null,
             $charts instanceof ChartRenderer ? $charts : null,
+            $options['allowLocalImages'] ?? false,
         );
     }
 

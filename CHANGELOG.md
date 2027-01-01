@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.7.2 — 2027-01-01
+
+### Security
+- **Local pictures are now off by default.** A document could previously name
+  a local file that the writer would read. Allow trusted picture folders with
+  `allowLocalImages` when needed. Resolved paths stay inside those folders, and
+  the built-in folder resolver returns pictures only. Data URIs and explicit
+  host resolvers still work. **Consumer action:** upgrade when writing documents
+  from others; apps using local pictures must allow their trusted folder.
+- Long gradient text no longer causes disproportionate scanning work.
+  **Consumer action:** upgrade if you write decks from untrusted input.
+
 ## v0.7.1 — 2026-11-04
 
 A security patch on the 0.4 kit line. It carries this fix and nothing else.

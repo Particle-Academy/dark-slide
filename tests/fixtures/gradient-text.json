@@ -1,0 +1,71 @@
+[
+  {
+    "name": "spaces after a gradient's bracket",
+    "deck": {
+      "id": "s",
+      "title": "T",
+      "theme": {
+        "name": "default"
+      },
+      "slides": [
+        {
+          "id": "s1",
+          "layout": "blank",
+          "elements": [],
+          "background": {
+            "type": "gradient",
+            "value": "linear-gradient(90deg, #112233 0%, #445566 100%){{long}}x",
+            "gradient": "linear-gradient(90deg, #112233 0%, #445566 100%){{long}}x",
+            "css": "linear-gradient(90deg, #112233 0%, #445566 100%){{long}}x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "spaces inside a gradient's stop",
+    "deck": {
+      "id": "s",
+      "title": "T",
+      "theme": {
+        "name": "default"
+      },
+      "slides": [
+        {
+          "id": "s1",
+          "layout": "blank",
+          "elements": [],
+          "background": {
+            "type": "gradient",
+            "value": "linear-gradient(90deg, #112233 0%, #445566{{long}}x)",
+            "gradient": "linear-gradient(90deg, #112233 0%, #445566{{long}}x)",
+            "css": "linear-gradient(90deg, #112233 0%, #445566{{long}}x)"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "spaces before a gradient's direction",
+    "deck": {
+      "id": "s",
+      "title": "T",
+      "theme": {
+        "name": "default"
+      },
+      "slides": [
+        {
+          "id": "s1",
+          "layout": "blank",
+          "elements": [],
+          "background": {
+            "type": "gradient",
+            "value": "linear-gradient(90{{long}}x, #112233, #445566)",
+            "gradient": "linear-gradient(90{{long}}x, #112233, #445566)",
+            "css": "linear-gradient(90{{long}}x, #112233, #445566)"
+          }
+        }
+      ]
+    }
+  }
+]

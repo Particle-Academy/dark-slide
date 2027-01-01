@@ -107,13 +107,17 @@ final class PptxWriter
      *                                 embedded. OFF by default — fetching
      *                                 remote URLs is a security boundary the
      *                                 caller must opt into.
+     * @param  bool|string|list<string>  $allowLocalImages  Trusted local picture folders,
+     *                                 false by default; true trusts all local folders.
      */
     public function __construct(
         private ?string $tempDir = null,
         private bool $allowHttpImages = false,
         private ?\DarkSlide\ImageResolver $images = null,
         private ?\DarkSlide\ChartRenderer $charts = null,
+        private bool|string|array $allowLocalImages = false,
     ) {
+        \DarkSlide\Images\LocalImageSource::validate($allowLocalImages);
     }
 
     private function resolveTempDir(): string
@@ -1273,7 +1277,7 @@ final class PptxWriter
     private function parseGradient(string $css): ?string
     {
         $css = trim($css);
-        if (!preg_match('/^linear-gradient\((.+)\)\s*;?\s*$/i', $css, $m)) {
+        if (!preg_match('/^linear-gradient\((.+)\)\s*(?:;\s*)?$/i', $css, $m)) {
             return null;
         }
         $args = $m[1];
@@ -1300,7 +1304,7 @@ final class PptxWriter
         foreach ($parts as $i => $part) {
             $part = trim($part);
             // Pull off the trailing position (e.g. "50%" or "0.5"); the rest is the color.
-            if (preg_match('/^(.+?)\s+([0-9.]+%?)\s*$/', $part, $sm)) {
+            if (preg_match('/^(.*\S)\s+([0-9.]+%?)\s*$/', $part, $sm)) {
                 $colorStr = $sm[1];
                 $posStr = $sm[2];
                 if (str_ends_with($posStr, '%')) {
@@ -2553,28 +2557,9 @@ final class PptxWriter
             return ['bytes' => $bytes, 'mime' => $mime];
         }
 
-        // file:// URL — read from disk.
-        if (str_starts_with($src, 'file://')) {
-            $path = substr($src, 7);
-            if (!is_file($path)) {
-                return null;
-            }
-            $bytes = file_get_contents($path);
-            if ($bytes === false) {
-                return null;
-            }
-
-            return ['bytes' => $bytes, 'mime' => $this->guessMimeFromPath($path)];
-        }
-
-        // Local path (no scheme).
-        if (!str_contains($src, '://') && is_file($src)) {
-            $bytes = file_get_contents($src);
-            if ($bytes === false) {
-                return null;
-            }
-
-            return ['bytes' => $bytes, 'mime' => $this->guessMimeFromPath($src)];
+        $local = \DarkSlide\Images\LocalImageSource::read($src, $this->allowLocalImages);
+        if ($local !== null) {
+            return $local;
         }
 
         // http(s) URLs are fetched only when the caller opted in via the

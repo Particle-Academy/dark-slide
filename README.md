@@ -10,6 +10,31 @@ JS package's `Deck` schema — what the JS editor emits, DarkSlide writes
 to a real Office Open XML file that opens in PowerPoint, Keynote,
 Google Slides, and LibreOffice Impress.
 
+## Host permissions for pictures
+
+Deck data never grants filesystem permission. Inline data URIs keep working.
+Local paths and `file://` pictures require a host option on `Agent::write()`,
+`Agent::toBytes()` or `Agent::toStream()`:
+
+```php
+$bytes = Agent::toBytes($deck, ['allowLocalImages' => $trustedPicturesFolder]);
+```
+
+Use a folder or list of folders. Relative paths use the first folder; absolute
+paths may use any allowed folder. Paths and links are resolved before checking
+the boundary. A refused, missing or non-picture file gets the same placeholder.
+`LocalFileImageResolver($folder)` follows the same boundary and picture checks.
+A custom resolver remains trusted host code; returning null uses the normal
+permission checks. An empty-base `LocalFileImageResolver`, or
+`allowLocalImages: true`, explicitly trusts local folders and is only suitable
+for trusted documents. Network shares need an explicitly named share folder.
+
+The `DarkSlide` instance accepts the same permission as its third constructor
+argument, or in the options array on `write()` and `toBytes()`. Direct
+`PptxWriter` consumers can use the additive named argument `allowLocalImages`.
+`allowHttpImages` remains a separate host opt-in, false by default. Do not
+enable remote fetching for untrusted addresses without your own resolver policy.
+
 ## Why
 
 Sister project to [`holy-sheet`](https://github.com/Particle-Academy/holy-sheet)
@@ -91,7 +116,7 @@ See [`docs/schema.md`](./docs/schema.md) for the full reference.
 | Element | Writer | Reader |
 |---|:-:|:-:|
 | text   | ✅ markdown spans + headings (`# / ## / ###`) | ✅ markdown spans reconstructed |
-| image  | ✅ data URI + local path; `fit` (fill/cover/contain/scale-down) + `crop`; opt-in HTTP fetch | ✅ as data URI |
+| image  | ✅ data URI; opt-in local folders and HTTP fetch; `fit` (fill/cover/contain/scale-down) + `crop` | ✅ as data URI |
 | shape  | ✅ (rect, rounded-rect, ellipse, triangle, line, arrow) | ✅ |
 | code   | ✅ syntax-highlighted runs (JS/TS, PHP, JSON, bash, CSS, Python, HTML) | ✅ as text |
 | table  | ✅ real `<a:tbl>` (header + striped body rows) | ✅ round-trips columns + rows |
@@ -108,7 +133,7 @@ See [`docs/schema.md`](./docs/schema.md) for the full reference.
 ### What's new in v0.4
 
 - **Slide transitions**. Add `transition: { kind, duration?, direction? }` to a slide (`fade` / `slide` / `zoom`), or a deck-wide `theme.defaultTransition`.
-- **Image fit + crop**. `fit` is honoured (`fill` / `cover` centre-crop / `contain` & `scale-down` letterbox) and an explicit `crop: {x,y,w,h}` maps to `<a:srcRect>`. Opt-in remote fetch via `Agent::write($deck, $path, ['allowHttpImages' => true])` (off by default).
+- **Image fit + crop**. `fit` is honoured (`fill` / `cover` centre-crop / `contain` & `scale-down` letterbox) and an explicit `crop: {x,y,w,h}` maps to `<a:srcRect>`. Local pictures and remote fetches are off by default; see the host permissions below.
 - **Native charts**. `chart` elements emit real `ppt/charts/chartN.xml` parts (no embedded workbook — literal caches) translated from an Apache ECharts-style `option`. Unsupported options fall back to a pre-rendered image or a titled placeholder.
 - **Theme + layouts**. `theme.colors` / `theme.fonts` map into the pptx clrScheme + fontScheme, and all 8 layouts ship as real `slideLayoutN.xml` parts so PowerPoint recognises each slide's layout role.
 
